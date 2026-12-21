@@ -68,6 +68,8 @@ class ParityConfig:
     # Notes of one stack/slider must lie along the cut: the line between them at most this
     # far off the cut axis (a knight-move stack is 26.6°, side by side under an UP is 90°).
     stack_max_off_axis_deg: float = 30.0
+    # The same for an arrow and a dot on different beats: human sliders curve through dots.
+    dot_slider_max_off_axis_deg: float = 45.0
     # A gap this long lets the player reset the hand, so parity starts over.
     reset_gap_s: float = 1.0
     # Bombs within this many columns of the hand, between two swings, allow a reset.

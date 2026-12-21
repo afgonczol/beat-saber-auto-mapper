@@ -7,7 +7,7 @@ rules are hard constraints (decode masks), **warning** rules are only reported.
 | Rule | Severity | What it catches |
 |---|---|---|
 | `parity` | error | Same-hand swings that need a reset: a repeated direction (turn < 60°), a cut the wrist can't reach with the expected forehand/backhand, or two same-hand notes at one time that point different ways |
-| `stack_alignment` | error | Notes of one swing (a stack, window or slider) that don't lie along the cut: the line between them more than 30° off the cut axis, e.g. two notes side by side that both point up |
+| `stack_alignment` | error | Notes of one swing (a stack, window or slider) that don't lie along the cut: the line between them more than 30° off the cut axis, e.g. two notes side by side that both point up, or a dot to the side of an up arrow |
 | `swing_interval` | error | Same-hand swings closer than the difficulty's minimum (Easy 180 ms … Expert+ 80 ms) |
 | `swing_speed` | warning | Saber travel between swings above the difficulty's cells/s ceiling |
 | `same_cell` | error | Two objects in one cell at the same time |
@@ -59,6 +59,26 @@ Calibrated on 38,123 same-hand pairs (both arrows, at most 45° apart, within 90
 30°, none between 30° and 90°. The 4 are side-by-side pairs in one Expert+ map (0.07% of
 difficulties). In 69 generated difficulties, 6 (8.7%) had a pair over 30°. Generation
 repairs the later note (another direction or cell) or drops it (`fix_with_rules`).
+
+Dots count too. A dot can be cut in any direction, but one swing has to go through both
+notes, so the line to it still has to follow the arrow. The first version skipped dots, and
+a playtest of a generated New Workout Plan Expert+ had an up-left arrow with a dot up and to
+the right of it, 90° off. There are two limits for an arrow and a dot:
+
+- **Same beat: 30°**, as for two arrows. Every note of the hand on that beat is measured
+  against the arrow, so a third note can't hide behind a dot. Dots without an arrow fit any
+  line.
+- **Different beats (a slider): 45°**, `dot_slider_max_off_axis_deg`, because human sliders
+  curve through their dots.
+
+| Arrow and dot pairs, 1,552 human difficulties (800 maps) | Pairs | Over 30° | Over 45° |
+|---|---|---|---|
+| Same beat | 1,631 | 166, in 5 difficulties (0.3%) | 0 |
+| Different beats, within 90 ms | 16,290 | 77, in 17 difficulties (1.1%) | 1 |
+
+With both limits the rule flags 6 of 975 human difficulties (0.6%, 500 of those maps),
+against 2 before. In 79 generated map folders it finds 9 pairs that the arrow-only rule
+missed.
 
 ## Walls
 

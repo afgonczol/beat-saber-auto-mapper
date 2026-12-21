@@ -97,6 +97,15 @@ class _Wall:
     lanes: frozenset[int]  # columns it closes at head height to a standing player
 
 
+def _line_off_axis(a: Note, b: Note, axis: float) -> float:
+    """Degrees (0 to 90) between the line through two notes and a cut axis."""
+    dx, dy = b.x - a.x, b.y - a.y
+    if dx == 0 and dy == 0:
+        return 0.0
+    vx, vy = cut_vector(axis)
+    return math.degrees(math.acos(min(1.0, abs(dx * vx + dy * vy) / math.hypot(dx, dy))))
+
+
 def _dodge_key(o: Obstacle) -> frozenset[int] | str | None:
     """How a wall moves the player: "crouch", the centre columns a standing wall blocks,
     or None if it never reaches the player's head."""
@@ -441,14 +450,14 @@ class MapState:
 
         if last is not None and t - last.last_s <= p.merge_window_s + 1e-9:
             if self._mergeable(last, note, cut):
-                off = self._off_axis(last.last, note, cut)
-                if off > p.stack_max_off_axis_deg + 1e-6 and self._on("stack_alignment"):
+                off, limit = self._off_axis(last, note, cut)
+                if off > limit + 1e-6 and self._on("stack_alignment"):
                     issues.append(
                         self._issue(
                             "stack_alignment",
                             note.beat,
                             f"{hand} hand: notes of one swing lie {off:.0f}° off the cut "
-                            f"(max {p.stack_max_off_axis_deg:g}°)",
+                            f"(max {limit:g}°)",
                         )
                     )
                 swing = replace(last, last_beat=note.beat, last_s=t, last=note)
@@ -567,14 +576,38 @@ class MapState:
         vx, vy = cut_vector(last.angle)
         return (note.x - last.last.x) * vx + (note.y - last.last.y) * vy > 0.5
 
-    @staticmethod
-    def _off_axis(prev: Note, note: Note, cut: float | None) -> float:
-        """Degrees between the cut axis and the line from ``prev`` to ``note`` (0 for dots)."""
-        dx, dy = note.x - prev.x, note.y - prev.y
-        if cut is None or cut_angle(prev) is None or (dx == 0 and dy == 0):
-            return 0.0
-        vx, vy = cut_vector(cut)
-        return math.degrees(math.acos(min(1.0, abs(dx * vx + dy * vy) / math.hypot(dx, dy))))
+    def _off_axis(self, last: _Swing, note: Note, cut: float | None) -> tuple[float, float]:
+        """How far ``note`` lies off the cut of the swing it joins, and the limit (degrees).
+
+        The angle is between the cut axis and the line to the swing's other notes: all of
+        those on the same beat (the worst one counts), else the previous one. A dot takes
+        the arrow's cut; notes on one beat without an arrow fit any line.
+        """
+        p = self.config.parity
+        prev_cut = cut_angle(last.last)
+        if abs(note.beat - last.last_beat) < EPS_BEAT:
+            axis = cut if cut is not None else last.angle
+            others = self._same_beat(note)
+            limit = p.stack_max_off_axis_deg
+        else:
+            axis = cut if cut is not None else prev_cut
+            others = [last.last]
+            # Human sliders curve through their dots, up to 45 degrees off the arrow.
+            has_dot = cut is None or prev_cut is None
+            limit = p.dot_slider_max_off_axis_deg if has_dot else p.stack_max_off_axis_deg
+        if axis is None:
+            return 0.0, limit
+        return max((_line_off_axis(o, note, axis) for o in others), default=0.0), limit
+
+    def _same_beat(self, note: Note) -> list[Note]:
+        """The notes of ``note``'s hand already placed on its beat."""
+        found = []
+        for other in reversed(self.notes):
+            if other.beat < note.beat - EPS_BEAT:
+                break
+            if other.color == note.color:
+                found.append(other)
+        return found
 
     def _mergeable(self, last: _Swing, note: Note, cut: float | None) -> bool:
         """Does ``note`` continue the hand's current swing (stack, window or slider)?"""
