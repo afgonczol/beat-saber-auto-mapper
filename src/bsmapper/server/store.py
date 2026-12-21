@@ -36,6 +36,7 @@ class ResultRecord(BaseModel):
     warnings: list[DifficultyWarning] = []
     notes: list[str] = []
     audio: str | None = None
+    name_suffix: str = ""
 
 
 def _rel(path: Path, base: Path) -> str:
@@ -63,6 +64,7 @@ def save_result(job_dir: Path, result: JobResult) -> None:
         warnings=result.warnings,
         notes=result.notes,
         audio=None if result.audio_path is None else _rel(result.audio_path, job_dir),
+        name_suffix=result.name_suffix,
     )
     _write(job_dir / RESULT_FILE, record.model_dump_json())
 
@@ -91,6 +93,7 @@ def load(job_dir: Path) -> tuple[JobInfo, Path, JobResult | None] | None:
                 warnings=saved.warnings,
                 notes=saved.notes,
                 audio_path=None if saved.audio is None else job_dir / saved.audio,
+                name_suffix=saved.name_suffix,
             )
         except (OSError, ValidationError) as exc:
             log.warning("job %s: unreadable map: %s", job_dir.name, exc)

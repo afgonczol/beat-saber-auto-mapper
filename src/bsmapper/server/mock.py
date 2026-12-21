@@ -26,6 +26,7 @@ from bsmapper.formats import (
     write_placeholder_cover,
     zip_map,
 )
+from bsmapper.generation.naming import add_suffix, configured_name_details, name_suffix
 from bsmapper.interfaces import Issue, LightingStyle
 from bsmapper.schema import (
     BasicEvent,
@@ -95,9 +96,17 @@ class MockJobRunner:
         duration, notes = self._duration(job.audio_path)
         tags = read_tags(job.audio_path)
         self._sleep()
+        details = opts.name_details
+        suffix = name_suffix(
+            configured_name_details() if details is None else details,
+            environment=opts.environment or self.template.environment,
+            model="mock",
+            intensity=0.5 if opts.intensity is None else opts.intensity,
+            seed=opts.seed,
+        )
         beatmap = dataclasses.replace(
             self.template,
-            song_name=opts.title or tags.title or job.audio_path.stem,
+            song_name=add_suffix(opts.title or tags.title or job.audio_path.stem, suffix),
             song_author=opts.artist if opts.artist is not None else tags.artist,
             mapper="bsmapper (mock)",
             preview_start=min(12.0, duration / 3),
@@ -125,7 +134,7 @@ class MockJobRunner:
 
         progress("package", 0.9, "Packaging zip")
         zip_path = self._package(beatmap, job, notes)
-        return JobResult(beatmap, duration, zip_path, warnings, notes)
+        return JobResult(beatmap, duration, zip_path, warnings, notes, name_suffix=suffix)
 
     def regenerate(
         self, job: JobInput, previous: JobResult, request: RegenerateRequest, progress: ProgressFn
@@ -155,7 +164,10 @@ class MockJobRunner:
         progress("package", 0.9, "Packaging zip")
         notes = [n for n in previous.notes if not n.startswith("Packaged without")]
         zip_path = self._package(beatmap, job, notes)
-        return JobResult(beatmap, previous.duration_s, zip_path, warnings, notes)
+        suffix = previous.name_suffix
+        return JobResult(
+            beatmap, previous.duration_s, zip_path, warnings, notes, name_suffix=suffix
+        )
 
     # --- pieces ---------------------------------------------------------------------
 

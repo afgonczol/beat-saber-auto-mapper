@@ -39,7 +39,7 @@ def _configured(fn, fallback):
 
 
 def server_settings(generator: str, generator_detail: str = "") -> ServerSettings:
-    from bsmapper.generation import configured_jumps
+    from bsmapper.generation import configured_jumps, configured_name_details
     from bsmapper.generation.density import configured_objects
     from bsmapper.generation.intensity import configured_intensity, configured_repetition
     from bsmapper.generation.lighting import configured_light_style
@@ -67,6 +67,7 @@ def server_settings(generator: str, generator_detail: str = "") -> ServerSetting
         light_style=_configured(configured_light_style, "auto"),
         arcs=objects.get("arcs"),
         chains=objects.get("chains"),
+        name_details=list(_configured(configured_name_details, ())),
         jump=jump,
         install=install_target(),
     )

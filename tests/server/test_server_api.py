@@ -77,6 +77,7 @@ def test_create_job_returns_options(client: TestClient) -> None:
         "environment": None,
         "title": None,
         "artist": None,
+        "name_details": None,
     }
     info = upload(client, arcs="false", chains="true")
     assert (info["options"]["arcs"], info["options"]["chains"]) == (False, True)
@@ -95,7 +96,8 @@ def test_environment_option(client: TestClient) -> None:
 
 
 def test_environment_list(client: TestClient, tmp_path: Path) -> None:
-    from bsmapper.server.app import environment_label, environment_options
+    from bsmapper.generation.naming import environment_label
+    from bsmapper.server.app import environment_options
 
     assert environment_label("TheWeekndEnvironment") == "The Weeknd"
     assert environment_label("Dragons2Environment") == "Dragons 2"

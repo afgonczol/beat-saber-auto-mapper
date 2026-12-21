@@ -6,7 +6,6 @@ import asyncio
 import json
 import mimetypes
 import os
-import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -27,6 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 
 from bsmapper import __version__
+from bsmapper.generation.naming import NameDetail, environment_label
 from bsmapper.interfaces import LightingStyle
 from bsmapper.schema import Characteristic, Difficulty
 from bsmapper.server.install import InstallUnavailable, MapNotReady
@@ -104,12 +104,6 @@ def create_app(
             )
 
     return app
-
-
-def environment_label(name: str) -> str:
-    """``TheWeekndEnvironment`` -> ``The Weeknd``, ``Dragons2Environment`` -> ``Dragons 2``."""
-    base = re.sub(r"Environment$", "", name) or name
-    return re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Za-z])(?=[0-9])", " ", base)
 
 
 def environment_options(effects_root: Path | None) -> list[EnvironmentInfo]:
@@ -250,6 +244,13 @@ def _api(manager: JobManager) -> APIRouter:
             str | None,
             Form(max_length=200, description="Song artist; omit to read it from the file."),
         ] = None,
+        name_details: Annotated[
+            list[NameDetail | Literal["none"]] | None,
+            Form(
+                description="Details added to the end of the song title. Repeat the field for "
+                "several; none = no details; omit for the configured default."
+            ),
+        ] = None,
         install: Annotated[
             Literal["true", "false"],
             Form(description="Copy the map into the game as soon as it is generated."),
@@ -276,6 +277,9 @@ def _api(manager: JobManager) -> APIRouter:
             environment=environment,
             title=(title.strip() or None) if title is not None else None,
             artist=artist.strip() if artist is not None else None,
+            name_details=(
+                None if name_details is None else [d for d in name_details if d != "none"]
+            ),
         )
         try:
             job = manager.submit(

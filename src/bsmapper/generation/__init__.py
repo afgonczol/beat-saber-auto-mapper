@@ -12,6 +12,12 @@ placeholder notes (**not** ML) when there is no model. See docs/GENERATION.md.
 from bsmapper.generation.density import target_nps
 from bsmapper.generation.install import GameConfig, install_map, load_config, uninstall_map
 from bsmapper.generation.model import ModelGenerator, ModelSettings, RuleMasker, song_features
+from bsmapper.generation.naming import (
+    NAME_DETAILS,
+    NameDetail,
+    configured_name_details,
+    parse_name_details,
+)
 from bsmapper.generation.njs import (
     JUMP_TABLE,
     JumpOverride,
@@ -36,6 +42,7 @@ from bsmapper.generation.timing import song_time_analysis, tempo_beatmap
 __all__ = [
     "JUMP_TABLE",
     "JumpOverride",
+    "NAME_DETAILS",
     "PROFILES",
     "STUB_LABEL",
     "DifficultyResult",
@@ -44,6 +51,7 @@ __all__ = [
     "GeneratorSetup",
     "ModelGenerator",
     "ModelSettings",
+    "NameDetail",
     "Pipeline",
     "PipelineResult",
     "PostReport",
@@ -52,6 +60,7 @@ __all__ = [
     "StubGenerator",
     "StubProfile",
     "configured_jumps",
+    "configured_name_details",
     "dedupe",
     "find_checkpoint",
     "fix_with_rules",
@@ -60,6 +69,7 @@ __all__ = [
     "load_config",
     "make_pipeline",
     "njs_and_offset",
+    "parse_name_details",
     "postprocess",
     "reaction_time",
     "replace_difficulty",

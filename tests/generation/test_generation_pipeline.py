@@ -115,6 +115,12 @@ def test_replace_difficulty_keeps_order(tmp_path: Path) -> None:
 def test_safe_folder_name() -> None:
     assert safe_folder_name('A/B: "C"?', "D*") == "AB C - D"
     assert safe_folder_name("...", "") == "bsmapper map"
+    long = "Party Rock Anthem (Lyrics) ft. Lauren Bennett, GoonRock"
+    assert safe_folder_name(long * 2, "LMFAO") == (long * 2)[:80]
+    # The details that tell versions apart survive the cut.
+    names = {safe_folder_name(f"{long} [Lizzo, Dec 21 14:05, seed {n}]", "LMFAO") for n in (1, 2)}
+    assert len(names) == 2 and all(len(n) <= 80 for n in names)
+    assert all(n.startswith("Party Rock") and "[Lizzo, Dec 21 1405, seed" in n for n in names)
 
 
 @pytest.mark.slow

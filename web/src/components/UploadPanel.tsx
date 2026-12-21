@@ -8,14 +8,18 @@ import {
   isAudioFile,
   jobName,
   listEnvironments,
+  plainTitle,
   rerunJob,
   type EnvironmentInfo,
   type JobInfo,
   type LightingStyle,
+  type NameDetail,
   type ServerSettings,
 } from "../api/client";
 import {
+  DEFAULT_NAME_DETAILS,
   DEFAULT_OPTIONS,
+  NAME_DETAILS,
   fromJobOptions,
   loadOptions,
   saveOptions,
@@ -135,6 +139,22 @@ function SongName({
   );
 }
 
+/** What the chosen details will look like at the end of a song name (`naming.name_suffix`). */
+function nameExample(details: NameDetail[], theme: string, model: string, intensity: number, seed: number): string {
+  const now = new Date();
+  const has = (d: NameDetail) => details.includes(d);
+  const date = has("date") ? `${now.toLocaleString("en-US", { month: "short" })} ${now.getDate()}` : "";
+  const time = has("time") ? now.toTimeString().slice(0, 5) : "";
+  const parts = [
+    has("theme") ? theme : "",
+    [date, time].filter(Boolean).join(" "),
+    has("model") ? model : "",
+    has("intensity") ? `int ${Number(intensity.toFixed(2))}` : "",
+    has("seed") ? `seed ${seed}` : "",
+  ];
+  return `[${parts.filter(Boolean).join(", ")}]`;
+}
+
 interface Props {
   /** Called once per batch with the queued jobs, in queue order. */
   onQueued: (jobs: JobInfo[]) => void;
@@ -155,7 +175,7 @@ export function UploadPanel({ onQueued, settings, remake, onCancelRemake }: Prop
   );
   const set = (patch: Partial<FormOptions>) => setOpts((o) => ({ ...o, ...patch }));
   // The song's name in the map; "" = from the file (one song) or as before (a remake).
-  const [title, setTitle] = useState(remake?.title ?? "");
+  const [title, setTitle] = useState(remake ? plainTitle(remake) : "");
   const [artist, setArtist] = useState(remake?.artist ?? "");
   const [environments, setEnvironments] = useState<EnvironmentInfo[]>([]);
   const [busy, setBusy] = useState(false);
@@ -248,6 +268,15 @@ export function UploadPanel({ onQueued, settings, remake, onCancelRemake }: Prop
     : "0.8 / 0.7 s";
   const defaultLightStyle = settings ? `Default (${settings.light_style})` : "Default";
   const install = settings?.install;
+  const nameDetails = opts.nameDetails ?? settings?.name_details ?? [];
+  const theme = environments.find((e) => e.name === opts.environment)?.label;
+  const example = nameExample(
+    nameDetails,
+    (opts.lighting === "v3" && theme) || "The Weeknd",
+    settings?.generator_detail.match(/note_(\w+)/)?.[1] ?? "v2",
+    opts.useIntensity ? opts.intensity : (settings?.intensity ?? 0.5),
+    opts.seed,
+  );
 
   return (
     <div className="upload">
@@ -626,6 +655,41 @@ export function UploadPanel({ onQueued, settings, remake, onCancelRemake }: Prop
               onChange={(e) => set({ njs: e.target.value })}
             />
           </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>
+            Song name
+            <label className="inline-toggle" title="Tell versions of a song apart in the game's song list">
+              <input
+                type="checkbox"
+                checked={nameDetails.length > 0}
+                onChange={() => set({ nameDetails: nameDetails.length > 0 ? [] : DEFAULT_NAME_DETAILS })}
+              />
+              add details
+            </label>
+          </legend>
+          {nameDetails.length > 0 ? (
+            <>
+              <div className="chips">
+                {NAME_DETAILS.map((d) => (
+                  <label key={d.value} className={`chip ${nameDetails.includes(d.value) ? "on" : ""}`} title={d.hint}>
+                    <input
+                      type="checkbox"
+                      checked={nameDetails.includes(d.value)}
+                      onChange={() => set({ nameDetails: toggle(nameDetails, d.value) })}
+                    />
+                    {d.label}
+                  </label>
+                ))}
+              </div>
+              <div className="hint muted">
+                Looks like: {title.trim() || "Song"} <b>{example}</b>
+              </div>
+            </>
+          ) : (
+            <div className="muted">Just the song title</div>
+          )}
         </fieldset>
 
         <label className="install-toggle" title="Copy each map into Beat Saber's CustomLevels as soon as it is generated">

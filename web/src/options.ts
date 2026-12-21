@@ -1,8 +1,19 @@
 // The generation options form: its state, the JobOptions it sends, and the copy kept in the
 // browser so the next visit starts with the options used last.
-import type { Characteristic, Difficulty, JobOptions, LightingStyle } from "./api/client";
+import type { Characteristic, Difficulty, JobOptions, LightingStyle, NameDetail } from "./api/client";
 
 export type LightStyle = NonNullable<JobOptions["light_style"]>;
+
+/** Details that can go at the end of the song name, in the order they appear there. */
+export const NAME_DETAILS: { value: NameDetail; label: string; hint: string }[] = [
+  { value: "theme", label: "Theme", hint: "The game environment, e.g. Lizzo" },
+  { value: "date", label: "Date", hint: "The day the map was made" },
+  { value: "time", label: "Time", hint: "The time it was made; tells versions from one day apart" },
+  { value: "model", label: "Model", hint: "The note model, e.g. v2" },
+  { value: "intensity", label: "Intensity", hint: "The intensity setting" },
+  { value: "seed", label: "Seed", hint: "The seed" },
+];
+export const DEFAULT_NAME_DETAILS: NameDetail[] = ["theme", "date"];
 
 export interface FormOptions {
   modes: Characteristic[];
@@ -21,6 +32,7 @@ export interface FormOptions {
   seed: number;
   reactionTime: string; // "" = the server's defaults
   njs: string;
+  nameDetails: NameDetail[] | null; // added to the song name; [] = none, null = the server's default
   install: boolean; // install to the game when done
 }
 
@@ -41,6 +53,7 @@ export const DEFAULT_OPTIONS: FormOptions = {
   seed: 0,
   reactionTime: "",
   njs: "",
+  nameDetails: null,
   install: false,
 };
 
@@ -57,6 +70,7 @@ export function loadOptions(): FormOptions {
       const v = saved[k];
       // Keep only values of the right type; anything else falls back to the default.
       const ok =
+        k === "nameDetails" ? v === null || (Array.isArray(v) && v.every((x) => NAME_DETAILS.some((n) => n.value === x))) :
         Array.isArray(d) ? Array.isArray(v) && v.length > 0 : d === null ? v === null || typeof v === "boolean" : typeof v === typeof d;
       if (ok) (merged as Record<string, unknown>)[k] = v;
     }
@@ -89,6 +103,7 @@ export function toJobOptions(f: FormOptions): JobOptions {
     reaction_time: f.reactionTime === "" ? null : Number(f.reactionTime),
     njs: f.njs === "" ? null : Number(f.njs),
     environment: f.lighting === "v3" && f.environment !== "" ? f.environment : null,
+    name_details: f.nameDetails,
   };
 }
 
@@ -111,6 +126,7 @@ export function fromJobOptions(o: JobOptions, install = false): FormOptions {
     seed: o.seed ?? 0,
     reactionTime: o.reaction_time != null ? String(o.reaction_time) : "",
     njs: o.njs != null ? String(o.njs) : "",
+    nameDetails: o.name_details ?? null,
     install,
   };
 }

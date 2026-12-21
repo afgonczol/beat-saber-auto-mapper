@@ -146,6 +146,12 @@ def generate(
     artist: str | None = typer.Option(
         None, help="Song artist in the map (one song only); default: from the file's tags."
     ),
+    name_details: str | None = typer.Option(
+        None,
+        help="Details to add to the end of the song name, to tell versions apart: any of "
+        "theme, date, time, model, intensity, seed (comma-separated), or none. 'theme,date' "
+        "gives 'Song [Lizzo, Dec 21]'. Default: [generate] name_details, else none.",
+    ),
     environment: str | None = typer.Option(
         None,
         help="Info.dat environment, e.g. LizzoEnvironment. Default for v3: one with a human "
@@ -197,9 +203,11 @@ def generate(
         GenerateOptions,
         JumpOverride,
         configured_jumps,
+        configured_name_details,
         install_map,
         load_config,
         make_pipeline,
+        parse_name_details,
     )
     from bsmapper.generation.density import configured_objects
     from bsmapper.generation.install import config_path
@@ -239,8 +247,14 @@ def generate(
         objects = configured_objects()
         if light_style is None:
             light_style = configured_light_style()
+        details = configured_name_details() if name_details is None else None
     except ValueError as e:
         raise typer.BadParameter(str(e)) from e
+    if details is None:
+        try:
+            details = parse_name_details(name_details)
+        except ValueError as e:
+            raise typer.BadParameter(str(e), param_hint="--name-details") from e
     opts = GenerateOptions(
         modes=_parse_enum_list(modes, Characteristic, _MODE_ALIASES, "--modes"),
         difficulties=_parse_enum_list(difficulties, Difficulty, _DIFF_ALIASES, "--difficulties"),
@@ -261,6 +275,7 @@ def generate(
         walls=objects.get("walls") if walls is None else walls,
         arcs=objects.get("arcs") if arcs is None else arcs,
         chains=objects.get("chains") if chains is None else chains,
+        name_details=details,
     )
     try:
         pipeline = make_pipeline(generator, lighting_source, model, device, tracker=tracker)
