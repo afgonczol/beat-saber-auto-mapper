@@ -182,6 +182,13 @@ What note_v1 adds:
   jobs API, and the web UI's Repetition slider. It scales the reference guidance:
   0 = ignore the reference, 0.5 = the learned amount, 1 = twice as strong. Unset
   (`None`, the default) is the learned behaviour, with no extra batch rows.
+- **`--name-details theme,date`** (`naming`): short details at the end of the song name, e.g.
+  `SexyBack [Lizzo, Dec 21]`. Also `[generate] name_details` in the config (a list),
+  `name_details` in the job options, and "Song name" in the web UI. The choices are `theme`
+  (the environment), `date`, `time`, `model`, `intensity` and `seed`; none by default. They
+  are added after lighting, which picks the environment. The map folder and the install are
+  named after the song, so versions with different details do not replace each other. The
+  server keeps the added text in `JobInfo.name_suffix`, so a remake swaps it for its own.
 - **`--light-style`** (WS8b phase 2): also `[generate] light_style`, `light_style` in the
   jobs API and the web UI's "Light style" menu. With a `light_v2` checkpoint it picks the
   lighting style (`auto`, `none`, `pulse`, `calm`, `scenes`, `flash`, `accent`), and
@@ -464,7 +471,8 @@ reaction_time = 0.75
 ## Install
 
 `--install` copies the map folder into `CustomLevels`. The web UI's "Install to game"
-(`POST /api/jobs/{id}/install`) does the same, with the folder named `Title - Artist`.
+(`POST /api/jobs/{id}/install`) does the same, with the folder named `Title - Artist`
+(the title includes any `--name-details`).
 It replaces an earlier bsmapper install of the same name, and it never touches a folder
 another mapper made: it installs next to it as `Name (2)`. Paths come from
 `~/.bsmapper/config.toml` (or `$BSMAPPER_CONFIG`):

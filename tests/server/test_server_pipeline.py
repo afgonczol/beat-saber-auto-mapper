@@ -53,14 +53,17 @@ def wait_done(client: TestClient, job_id: str, revision: int = 0) -> dict:
 def test_real_runner_end_to_end(setup) -> None:
     client, analyzer = setup
     data = {"modes": ["Standard"], "difficulties": ["Hard", "Expert"], "lighting": "v3"}
+    data["name_details"] = ["model", "seed"]
     files = {"audio": ("Artist - Song.mp3", io.BytesIO(b"fake mp3"))}
     job = client.post("/api/jobs", files=files, data=data).json()
     info = wait_done(client, job["id"])
     assert info["status"] == "done", info
+    assert info["name_suffix"] == "[stub, seed 0]"
 
     preview = client.get(f"/api/jobs/{job['id']}/map").json()
     beatmap = preview["beatmap"]
-    assert beatmap["song_name"] == "Song" and beatmap["mapper"] == "bsmapper (stub)"
+    assert beatmap["song_name"] == "Song [stub, seed 0]"
+    assert beatmap["mapper"] == "bsmapper (stub)"
     assert [d["difficulty"] for d in beatmap["difficulties"]] == ["Hard", "Expert"]
     assert [d["label"] for d in beatmap["difficulties"]] == ["Stub Hard", "Stub Expert"]
     assert all(d["notes"] for d in beatmap["difficulties"])

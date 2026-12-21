@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO
 
+from bsmapper.generation.naming import strip_suffix
 from bsmapper.server import store
 from bsmapper.server.install import MapNotReady, install_job, uninstall_path
 from bsmapper.server.models import (
@@ -218,6 +219,8 @@ class JobManager:
             # Keep the song's name, which may have been fixed by hand.
             if options.title is None and job.info.title:
                 options.title, options.artist = job.info.title, job.info.artist
+            if options.title:  # the new map gets its own details (theme, date, ...)
+                options.title = strip_suffix(options.title, job.info.name_suffix)
         if not source.is_file():
             raise FileNotFoundError("the uploaded song is gone")
         with source.open("rb") as f:
@@ -248,7 +251,9 @@ class JobManager:
             result = retitle(job.input, job.result, title, artist)
             job.result = result
             job.info.title, job.info.artist = title, artist
-            job.info.options.title, job.info.options.artist = title, artist
+            job.info.name_suffix = result.name_suffix
+            job.info.options.title = strip_suffix(title, result.name_suffix)
+            job.info.options.artist = artist
             job.info.revision += 1
             previous = job.info.installed
             job.info.installed = None
@@ -386,6 +391,7 @@ class JobManager:
             job.info.error = None
             job.info.title = result.beatmap.song_name
             job.info.artist = result.beatmap.song_author
+            job.info.name_suffix = result.name_suffix
             job.info.installed = job.info.install_error = None  # the game has the old map
             job.active_run = None
             auto_install = item.first and job.info.install_when_done

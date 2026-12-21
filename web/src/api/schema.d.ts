@@ -527,6 +527,11 @@ export interface components {
              */
             artist?: string | null;
             /**
+             * Name Details
+             * @description Details added to the end of the song title. Repeat the field for several; none = no details; omit for the configured default.
+             */
+            name_details?: (("theme" | "date" | "time" | "model" | "intensity" | "seed") | "none")[] | null;
+            /**
              * Install
              * @description Copy the map into the game as soon as it is generated.
              * @default false
@@ -851,6 +856,12 @@ export interface components {
              */
             artist: string;
             /**
+             * Name Suffix
+             * @description The details at the end of title (options.name_details), e.g. '[Lizzo, Dec 21]'; '' = none.
+             * @default
+             */
+            name_suffix: string;
+            /**
              * Started At
              * @description When the latest run started.
              */
@@ -955,6 +966,11 @@ export interface components {
              * @description Song artist in the map; null = from the file's tags, else its name.
              */
             artist?: string | null;
+            /**
+             * Name Details
+             * @description Details added to the end of the song title, e.g. theme and date give 'Song [Lizzo, Dec 21]'; [] = none, null = the configured default (else none).
+             */
+            name_details?: ("theme" | "date" | "time" | "model" | "intensity" | "seed")[] | null;
         };
         /**
          * JobStatus
@@ -1116,6 +1132,11 @@ export interface components {
              * @description null = from Expert up.
              */
             chains: boolean | null;
+            /**
+             * Name Details
+             * @description Details added to song titles.
+             */
+            name_details: ("theme" | "date" | "time" | "model" | "intensity" | "seed")[];
             /**
              * Jump
              * @description Default NJS and reaction time per difficulty, config overrides included.

@@ -209,6 +209,59 @@ def test_song_info_renames_map_zip_and_installed_copy(tmp_path: Path, game: Path
         assert client.get(f"/api/jobs/{job['id']}").json()["title"] == "Nice"
 
 
+def test_name_details_are_added_once_and_follow_the_map(tmp_path: Path, game: Path) -> None:
+    with make_client(tmp_path / "work") as client:
+        job = upload(client, name_details=["seed", "theme"], environment="LizzoEnvironment")
+        assert job["options"]["name_details"] == ["seed", "theme"]
+        done = wait_status(client, job["id"], "done")
+        assert (done["title"], done["name_suffix"]) == ("Song [Lizzo, seed 0]", "[Lizzo, seed 0]")
+        assert done["options"]["title"] is None
+        first = client.post(f"/api/jobs/{job['id']}/install").json()["path"]
+        assert Path(first).name == "Song [Lizzo, seed 0] - Artist"
+
+        # A remake gets its own details, whether or not the client sends the old title back.
+        for title in (None, done["title"], "Song"):
+            options = {**done["options"], "seed": 5, "title": title, "artist": "Artist"}
+            r = client.post(f"/api/jobs/{job['id']}/rerun", json={"options": options})
+            again = wait_status(client, r.json()["id"], "done")
+            assert again["title"] == "Song [Lizzo, seed 5]"
+        # Both versions stay in the game.
+        second = client.post(f"/api/jobs/{again['id']}/install").json()["path"]
+        assert Path(first).is_dir() and Path(second).is_dir() and first != second
+
+    # After a restart: a new difficulty keeps the name, and a rename keeps the details apart.
+    with make_client(tmp_path / "work") as client:
+        body = {"characteristic": "Standard", "difficulty": "Expert", "seed": 9}
+        assert client.post(f"/api/jobs/{job['id']}/regenerate", json=body).status_code < 300
+        deadline = time.monotonic() + 10
+        while (info := client.get(f"/api/jobs/{job['id']}").json())["revision"] < 2:
+            assert time.monotonic() < deadline, info
+            time.sleep(0.02)
+        assert (info["title"], info["name_suffix"]) == (done["title"], done["name_suffix"])
+        wait_status(client, job["id"], "done")
+        url = f"/api/jobs/{job['id']}/song"
+        info = client.put(url, json={"title": "Nice [Lizzo, seed 0]"}).json()
+        assert info["title"] == "Nice [Lizzo, seed 0]" and info["options"]["title"] == "Nice"
+        info = client.put(url, json={"title": "Plain"}).json()
+        assert (info["title"], info["name_suffix"]) == ("Plain", "")
+        assert info["options"]["title"] == "Plain"
+
+
+def test_name_details_default_comes_from_the_config(tmp_path: Path, game: Path) -> None:
+    cfg = tmp_path / "config.toml"
+    text = cfg.read_text("utf-8").replace("[generate]\n", '[generate]\nname_details = ["seed"]\n')
+    cfg.write_text(text, "utf-8")
+    with make_client(tmp_path / "work") as client:
+        assert client.get("/api/settings").json()["name_details"] == ["seed"]
+        default, off = upload(client, seed="2"), upload(client, name_details="none")
+        assert default["options"]["name_details"] is None and off["options"]["name_details"] == []
+        assert wait_status(client, default["id"], "done")["title"] == "Song [seed 2]"
+        assert wait_status(client, off["id"], "done")["title"] == "Song"
+        files = {"audio": ("a.mp3", io.BytesIO(b"x"))}
+        r = client.post("/api/jobs", files=files, data={"name_details": "mood"})
+        assert r.status_code == 422
+
+
 def test_song_info_needs_a_finished_map(tmp_path: Path) -> None:
     with TestClient(create_app(_Never(), tmp_path / "work", tmp_path / "no-ui")) as client:
         job_id = upload(client)["id"]
@@ -222,7 +275,7 @@ def test_settings_show_config_defaults(tmp_path: Path, game: Path) -> None:
     assert s["generator"] == "mock"
     assert s["intensity"] == 0.8 and s["repetition"] is None
     assert s["arcs"] is None and s["chains"] is False
-    assert s["light_style"] == "auto"
+    assert s["light_style"] == "auto" and s["name_details"] == []
     assert s["jump"]["ExpertPlus"] == {"njs": 17.0, "reaction_time": 0.75}
     assert s["jump"]["Expert"]["reaction_time"] == 0.8
     assert s["install"]["found"] is True and s["install"]["path"] == str(game)

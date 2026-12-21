@@ -37,6 +37,8 @@ class JobResult:
     # What the preview plays. None: the upload. Runners that pad the song (lead-in) set
     # this to the packaged song.egg so the audio lines up with the map's beats.
     audio_path: Path | None = None
+    # The details at the end of the beatmap's song name (``JobOptions.name_details``).
+    name_suffix: str = ""
 
 
 class JobRunner(Protocol):

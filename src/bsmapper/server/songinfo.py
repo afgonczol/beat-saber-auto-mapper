@@ -25,4 +25,5 @@ def retitle(job: JobInput, result: JobResult, title: str, artist: str) -> JobRes
         result.zip_path.unlink(missing_ok=True)
     zip_map(map_dir, zip_path)
     beatmap = dataclasses.replace(result.beatmap, song_name=title, song_author=artist)
-    return dataclasses.replace(result, beatmap=beatmap, zip_path=zip_path)
+    suffix = result.name_suffix if title.endswith(result.name_suffix) else ""
+    return dataclasses.replace(result, beatmap=beatmap, zip_path=zip_path, name_suffix=suffix)

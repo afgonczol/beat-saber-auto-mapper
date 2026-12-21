@@ -19,6 +19,7 @@ from bsmapper.generation import (
     JumpOverride,
     Pipeline,
     configured_jumps,
+    configured_name_details,
     make_pipeline,
     replace_difficulty,
     safe_folder_name,
@@ -69,6 +70,9 @@ def _options(options: JobOptions) -> GenerateOptions:
         arcs=options.arcs if options.arcs is not None else objects.get("arcs"),
         chains=options.chains if options.chains is not None else objects.get("chains"),
         environment=options.environment,
+        name_details=(
+            options.name_details if options.name_details is not None else configured_name_details()
+        ),
     )
 
 
@@ -119,7 +123,13 @@ class PipelineJobRunner:
         zip_path, egg = self._package(job, song, beatmap)
         progress("package", 1.0, "Done")
         return JobResult(
-            beatmap, song.song_analysis.duration_s, zip_path, _warnings(results), notes, egg
+            beatmap,
+            song.song_analysis.duration_s,
+            zip_path,
+            _warnings(results),
+            notes,
+            egg,
+            self.pipeline.last_name_suffix,
         )
 
     def regenerate(
@@ -155,7 +165,13 @@ class PipelineJobRunner:
         zip_path, egg = self._package(job, song, new_map)
         progress("package", 1.0, "Done")
         return JobResult(
-            new_map, previous.duration_s, zip_path, warnings, list(previous.notes), egg
+            new_map,
+            previous.duration_s,
+            zip_path,
+            warnings,
+            list(previous.notes),
+            egg,
+            previous.name_suffix,
         )
 
     # --- pieces ---------------------------------------------------------------------------
@@ -179,7 +195,8 @@ class PipelineJobRunner:
 
     def _package(self, job: JobInput, song: Song, beatmap: Beatmap) -> tuple[Path, Path]:
         map_dir = job.work_dir / "map"
-        zip_path = job.work_dir / f"{safe_folder_name(song.title, song.artist)}.zip"
+        name = safe_folder_name(beatmap.song_name, beatmap.song_author)
+        zip_path = job.work_dir / f"{name}.zip"
         for old in job.work_dir.glob("*.zip"):
             old.unlink()
         self.pipeline.package(song, beatmap, map_dir, zip_path)

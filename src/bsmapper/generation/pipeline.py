@@ -34,6 +34,7 @@ from bsmapper.generation.intensity import (
     clamp_intensity,
 )
 from bsmapper.generation.intensity import plan as intensity_plan
+from bsmapper.generation.naming import NameDetail, add_suffix, model_label, name_suffix
 from bsmapper.generation.njs import JumpOverride
 from bsmapper.generation.postprocess import PostReport, postprocess
 from bsmapper.generation.stub import StubGenerator
@@ -66,7 +67,9 @@ MIN_SHIFTED_SHARE = 0.8
 # Above 0.75 Expert+ under this x Expert's NPS gets a note (nothing is redone).
 MIN_TOP_GAP = 1.2
 PREVIEW_S = 10.0
+MAX_FOLDER_NAME = 80
 _UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
+_DETAILS = re.compile(r"\[[^\[\]]+\]$")
 
 
 def _no_progress(stage: str, fraction: float, message: str = "") -> None:
@@ -74,10 +77,18 @@ def _no_progress(stage: str, fraction: float, message: str = "") -> None:
 
 
 def safe_folder_name(title: str, artist: str = "") -> str:
-    """A Windows-safe map folder name, ``"Title - Artist"``."""
+    """A Windows-safe map folder name, ``"Title - Artist"``, of at most ``MAX_FOLDER_NAME``.
+
+    A longer name loses its end, but keeps the ``[details]`` a title ends with
+    (``naming``): they are what tells versions of a song apart.
+    """
     name = f"{title} - {artist}" if artist else title
     name = _UNSAFE.sub("", name).strip().rstrip(". ")
-    return name[:80].rstrip(". ") or "bsmapper map"
+    if len(name) > MAX_FOLDER_NAME and (details := _DETAILS.search(_UNSAFE.sub("", title))):
+        room = MAX_FOLDER_NAME - len(details[0]) - 1
+        if room > 0:
+            return f"{name[: min(room, details.start())].strip()} {details[0]}".strip()
+    return name[:MAX_FOLDER_NAME].rstrip(". ") or "bsmapper map"
 
 
 @dataclass(slots=True)
@@ -115,6 +126,9 @@ class GenerateOptions:
     walls: bool | None = None
     arcs: bool | None = None
     chains: bool | None = None
+    # Details added to the end of the song name (``naming.NAME_DETAILS``), e.g. the theme and
+    # date. Entry points fill in ``[generate] name_details`` from the config.
+    name_details: Sequence[NameDetail] = ()
 
     def jump_for(self, difficulty: Difficulty) -> JumpOverride:
         """NJS / reaction time for ``difficulty``: ``jump``, then ``njs``, then
@@ -233,6 +247,7 @@ class Pipeline:
         self.last_light_style: str | None = None  # the style a v2 light model was asked for
         self.last_effects: list[tuple[str, str]] = []  # human maps (key, mapper) lights came from
         self.last_notes: list[str] = []  # remarks from the last build (fallbacks)
+        self.last_name_suffix = ""  # what the last build added to the song name
 
     @property
     def mapper(self) -> str:
@@ -551,7 +566,21 @@ class Pipeline:
         progress("lighting", 0.75, f"Lighting ({opts.lighting})")
         self.last_lighting, note = self.light(song, beatmap, opts)
         self.last_notes = ([note] if note else []) + self._top_gap_notes(results, opts)
+        # Last, once the environment is known (lighting picks it by the plain song name).
+        self.last_name_suffix = self._name_suffix(beatmap, opts)
+        beatmap.song_name = add_suffix(beatmap.song_name, self.last_name_suffix)
         return beatmap, results
+
+    def _name_suffix(self, beatmap: Beatmap, opts: GenerateOptions) -> str:
+        checkpoint = self.setup.checkpoint if self.setup else None
+        name = getattr(self.generator, "name", "")
+        return name_suffix(
+            opts.name_details,
+            environment=beatmap.environment,
+            model=model_label(checkpoint if name == "model" else None, name),
+            intensity=clamp_intensity(opts.intensity),
+            seed=opts.seed,
+        )
 
     def song_beatmap(self, song: Song) -> Beatmap:
         return song.empty_beatmap(self.mapper)
@@ -579,7 +608,7 @@ class Pipeline:
         notes += [n for r in results if (n := _difficulty_note(r))]
 
         progress("package", 0.85, "Packaging")
-        name = safe_folder_name(song.title, song.artist)
+        name = safe_folder_name(beatmap.song_name, beatmap.song_author)
         map_dir = Path(out_root) / name
         zip_path = Path(out_root) / f"{name}.zip" if zip_output else None
         self.package(song, beatmap, map_dir, zip_path, opts.version)

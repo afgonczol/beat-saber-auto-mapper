@@ -39,8 +39,8 @@ bsmapper generate "C:\Music\My Song.mp3" --install
 - This takes about a minute on the RTX 3090. It writes `out\<Song> - <Artist>\` and a zip.
 - `--install` copies the folder into Beat Saber's `CustomLevels`, so it shows up under
   Custom Songs (restart the game or refresh the song list).
-- Re-running with the same song replaces the earlier bsmapper copy. It never overwrites a
-  map someone else made.
+- Re-running with the same song replaces the earlier bsmapper copy, unless `--name-details`
+  gives it another name. It never overwrites a map someone else made.
 - Any format ffmpeg reads works: mp3, ogg, wav, flac or m4a.
 
 ### Useful options
@@ -60,6 +60,7 @@ bsmapper generate "C:\Music\My Song.mp3" --install
 | `--lighting-source` | `model` or `rules`. If the model's lights are too jittery for a song, `rules` gives a calmer, simpler show. | `--lighting-source rules` |
 | `--seed` | A different seed gives a different map for the same song. | `--seed 7` |
 | `--title` / `--artist` | The song name the game shows, instead of the file's tags or name (one song at a time). | `--title "Stronger" --artist "Kanye West"` |
+| `--name-details` | Adds short details to the end of the song name, so you can tell versions apart in the game: any of `theme` (the environment), `date`, `time`, `model`, `intensity`, `seed`, or `none`. Versions with different names are kept side by side. | `--name-details theme,date` gives `SexyBack [Lizzo, Dec 21]` |
 | `--environment` | The Info.dat environment. With the human effect library (below) the default is one of its environments, picked for the song and the seed. | `--environment LizzoEnvironment` |
 | `--no-light-effects` | Use the old fixed group-lighting template instead of human effects. | `--no-light-effects` |
 
@@ -122,6 +123,10 @@ In the page:
    effects come from fewer than 30 human maps. The page remembers your options for next
    time (**Reset** goes back to the standard ones), and "default" shows the value from your
    config file, e.g. *default (0.80)* for intensity.
+   Under **Song name**, tick **add details** to put the theme and date at the end of the
+   name, like *SexyBack [Lizzo, Dec 21]*. Click **Time**, **Model**, **Intensity** or
+   **Seed** to add more. Maps with different names are all kept in the game; two with the
+   same name replace each other, so add **Time** if you make several versions in a day.
 3. Watch the progress. The browser tab's title shows it too, so you can switch away.
 4. Preview the map in 3D, synced to the music:
    - **Space** plays and pauses, **← / →** jump 5 seconds, **Shift + ← / →** one beat,
@@ -198,6 +203,7 @@ intensity = 0.8
 # light_effects = 'G:\elsewhere\light_effects'   # default: checkpoints/light_effects
 # arcs = false     # true: arcs in every difficulty; false: none; unset: from Hard up
 # chains = false   # the same for chains (unset: from Expert up)
+# name_details = ["theme", "date"]   # at the end of song names; also time, model, intensity, seed
 # custom_levels = 'C:\Program Files (x86)\Steam\steamapps\common\Beat Saber\Beat Saber_Data\CustomLevels'
 ```
 

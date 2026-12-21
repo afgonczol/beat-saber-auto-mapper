@@ -20,6 +20,7 @@ export type Lightshow = S["Lightshow"];
 export type Characteristic = S["Characteristic"];
 export type Difficulty = S["Difficulty"];
 export type LightingStyle = JobOptions["lighting"];
+export type NameDetail = NonNullable<JobOptions["name_details"]>[number];
 
 export const MODES: Characteristic[] = ["Standard", "OneSaber", "NoArrows", "90Degree", "360Degree"];
 export const DIFFICULTIES: Difficulty[] = ["Easy", "Normal", "Hard", "Expert", "ExpertPlus"];
@@ -81,6 +82,9 @@ export async function createJob(audio: File, options: JobOptions, install = fals
   if (options.environment != null) form.append("environment", options.environment);
   if (options.title) form.append("title", options.title);
   if (options.artist) form.append("artist", options.artist);
+  // An empty list means "no details"; leaving the field out means the configured default.
+  if (options.name_details?.length === 0) form.append("name_details", "none");
+  for (const d of options.name_details ?? []) form.append("name_details", d);
   return json(await fetch(`${BASE}/jobs`, { method: "POST", body: form }));
 }
 
@@ -121,6 +125,12 @@ export async function setFeedback(id: string, rating: -1 | 0 | 1, note: string):
     }),
   );
 }
+
+/** The song title without the details a map adds to it (a remake adds its own). */
+export const plainTitle = (job: JobInfo) =>
+  job.name_suffix && job.title.endsWith(job.name_suffix)
+    ? job.title.slice(0, -job.name_suffix.length).trimEnd() || job.title
+    : job.title;
 
 /** "Title - Artist" once the map exists, else the uploaded file's name. */
 export const jobName = (job: JobInfo) =>

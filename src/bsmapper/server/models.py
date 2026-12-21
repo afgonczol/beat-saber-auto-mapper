@@ -13,6 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from bsmapper.generation.naming import NameDetail
 from bsmapper.interfaces import Issue, LightingStyle
 from bsmapper.schema import Beatmap, Characteristic, Difficulty
 
@@ -95,6 +96,11 @@ class JobOptions(BaseModel):
         max_length=200,
         description="Song artist in the map; null = from the file's tags, else its name.",
     )
+    name_details: list[NameDetail] | None = Field(
+        default=None,
+        description="Details added to the end of the song title, e.g. theme and date give "
+        "'Song [Lizzo, Dec 21]'; [] = none, null = the configured default (else none).",
+    )
 
 
 class EnvironmentInfo(BaseModel):
@@ -148,6 +154,11 @@ class JobInfo(BaseModel):
     )
     title: str = Field(default="", description="Song title of the generated map ('' before).")
     artist: str = Field(default="", description="Song artist of the generated map.")
+    name_suffix: str = Field(
+        default="",
+        description="The details at the end of title (options.name_details), e.g. "
+        "'[Lizzo, Dec 21]'; '' = none.",
+    )
     started_at: datetime | None = Field(default=None, description="When the latest run started.")
     finished_at: datetime | None = Field(
         default=None, description="When the latest run ended (done, failed or cancelled)."
@@ -236,6 +247,7 @@ class ServerSettings(BaseModel):
     light_style: str
     arcs: bool | None = Field(description="null = from Hard up.")
     chains: bool | None = Field(description="null = from Expert up.")
+    name_details: list[NameDetail] = Field(description="Details added to song titles.")
     jump: dict[Difficulty, JumpDefaults] = Field(
         description="Default NJS and reaction time per difficulty, config overrides included."
     )

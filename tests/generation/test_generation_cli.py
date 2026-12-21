@@ -219,3 +219,24 @@ def test_generate_rejects_missing_and_empty_inputs(fake_pipeline, tmp_path: Path
     (tmp_path / "empty").mkdir()
     result = runner.invoke(cli.app, ["generate", str(tmp_path / "empty")])
     assert result.exit_code != 0 and "no audio files" in result.output
+
+
+def test_name_details(fake_pipeline, tmp_path: Path) -> None:
+    song = tmp_path / "Artist - Title.mp3"
+    song.write_bytes(b"x")
+    args = ["generate", str(song), "--out", str(tmp_path / "out"), "--difficulties", "Hard"]
+
+    result = runner.invoke(cli.app, [*args, "--name-details", "seed", "--seed", "4"])
+    assert result.exit_code == 0, result.output
+    assert fake_pipeline["beatmap"].song_name == "Title [seed 4]"
+    assert (tmp_path / "out" / "Title [seed 4] - Artist").is_dir()
+
+    # The config sets the default; "none" turns it off for one run.
+    config = tmp_path / "config.toml"
+    config.write_text('[generate]\nname_details = ["intensity"]\n', "utf-8")
+    assert runner.invoke(cli.app, args).exit_code == 0
+    assert fake_pipeline["beatmap"].song_name == "Title [int 0.5]"
+    assert runner.invoke(cli.app, [*args, "--name-details", "none"]).exit_code == 0
+    assert fake_pipeline["beatmap"].song_name == "Title"
+
+    assert runner.invoke(cli.app, [*args, "--name-details", "mood"]).exit_code == 2
