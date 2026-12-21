@@ -66,6 +66,40 @@ def test_lower_difficulty_is_regenerated_below_the_harder_one(tmp_path: Path) ->
     assert hard.nps < 0.9 * expert.nps
 
 
+class _CloseGenerator:
+    """Expert+ barely denser than Expert."""
+
+    name = "fake"
+    shifts_intensity = True
+
+    def generate(self, analysis, request):
+        from bsmapper.schema import Color, CutDirection, DifficultyMap, Note
+
+        step = 0.25 if request.difficulty == Difficulty.EXPERT_PLUS else 0.27
+        dmap = DifficultyMap(request.characteristic, request.difficulty)
+        beat, i = 4.0, 0
+        while beat < 100:
+            dmap.notes.append(Note(beat, 1 + i % 2, 0, Color(i % 2), CutDirection.ANY))
+            beat, i = beat + step, i + 1
+        return dmap
+
+
+@pytest.mark.parametrize("intensity", [0.6, 0.8])
+def test_expert_plus_too_close_to_shifted_expert_gets_a_note(tmp_path, intensity) -> None:
+    pipeline = Pipeline(_CloseGenerator(), analyzer=FakeAnalyzer())
+    song = pipeline.analyze(song_file(tmp_path))
+    opts = GenerateOptions(
+        difficulties=[Difficulty.EXPERT, Difficulty.EXPERT_PLUS],
+        intensity=intensity,
+        lighting_source="rules",
+    )
+    _, (expert, top) = pipeline.build(song, opts)
+    assert top.attempts == 1 and top.nps < 1.2 * expert.nps  # nothing is redone
+    gap = [n for n in pipeline.last_notes if "Expert+ is only" in n]
+    # Only when Expert is shifted (above 0.75) does it decode as Expert+
+    assert len(gap) == (1 if intensity > 0.75 else 0)
+
+
 def test_replace_difficulty_keeps_order(tmp_path: Path) -> None:
     pipeline = Pipeline(analyzer=FakeAnalyzer(duration=20.0))
     song = pipeline.analyze(song_file(tmp_path))

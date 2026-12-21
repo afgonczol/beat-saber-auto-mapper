@@ -8,9 +8,11 @@ from bsmapper.generation.density import target_nps
 from bsmapper.generation.intensity import (
     HUMAN_PEAK_NPS_P95,
     HUMAN_SWING_INTERVAL_P5,
+    TOP_STEP,
     IntensityChecker,
     checker_for,
     configured_intensity,
+    nps_ratio,
     plan,
     relaxed_rules,
 )
@@ -43,6 +45,25 @@ def test_shift_above_075() -> None:
     assert (
         plan(Difficulty.HARD, S, 120.0, 1.0, model_intensity=True).condition_as == Difficulty.HARD
     )
+
+
+@pytest.mark.parametrize("bpm", [70.0, 120.0, 175.0])
+def test_top_label_stays_a_step_above_the_shifted_one(bpm) -> None:
+    for level in (0.8, 1.0):
+        expert = plan(Difficulty.EXPERT, S, bpm, level)
+        top = plan(Difficulty.EXPERT_PLUS, S, bpm, level)
+        assert top.stepped and not top.shifted
+        assert top.wanted_nps == pytest.approx(expert.wanted_nps * TOP_STEP, abs=0.01)
+    # At or below 0.75 (no shift), and for a model with its own intensity token, Expert+
+    # keeps the human percentile.
+    for kwargs in ({"intensity": 0.75}, {"intensity": 0.9, "model_intensity": True}):
+        level = kwargs.pop("intensity")
+        top = plan(Difficulty.EXPERT_PLUS, S, bpm, level, **kwargs)
+        assert not top.stepped
+        own = target_nps(top.label, S, bpm) * nps_ratio(top.label, top.percentile)
+        assert top.wanted_nps == pytest.approx(own, abs=0.01)
+    # Only the top label steps.
+    assert not plan(Difficulty.EXPERT, S, bpm, 0.9).stepped
 
 
 def test_rule_ceilings_follow_the_shift_up_to_the_human_p95() -> None:

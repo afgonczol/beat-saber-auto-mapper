@@ -2,7 +2,17 @@ import numpy as np
 import pytest
 from training_helpers import REPO
 
-from bsmapper.tokenizer import BOS, EOS, LIGHT_GRAMMAR, NOTE_GRAMMAR, NOTE_VOCAB, PREFIX_LEN, SEP
+from bsmapper.tokenizer import (
+    BOS,
+    EOS,
+    LIGHT_GRAMMAR,
+    NOTE_GRAMMAR,
+    NOTE_VOCAB,
+    PREFIX_LEN,
+    SEP,
+    window_density_bucket,
+    window_notes_per_beat,
+)
 from bsmapper.training import DataConfig, DatasetStore, TrainConfig
 from bsmapper.training.data import (
     IGNORE,
@@ -107,7 +117,7 @@ def test_reference_and_intensity_examples(synthetic_root):
     from bsmapper.tokenizer import REF, REF_END, span_tokens
 
     store = DatasetStore(synthetic_root, ["train"])
-    assert store.version == 2
+    assert store.version == 3
     assert store.ref_start(0, 0, 0.8) is None and store.ref_start(0, 2, 0.8) == 0
     assert store.ref_start(0, 2, 1.5) is None  # below the threshold
     keep = DataConfig(ref_dropout=0.0, intensity_dropout=0.0, context_dropout=0.0)
@@ -127,6 +137,21 @@ def test_reference_and_intensity_examples(synthetic_root):
     v1 = NoteWindows(store, keep, version=1)
     ids = v1[2]["tokens"]
     assert ids[1 + 8] != REF and REF not in ids and max(ids) < 655
+
+
+def test_window_density_examples(synthetic_root):
+    store = DatasetStore(synthetic_root, ["train"])
+    wd = NOTE_VOCAB.ids("WDENS")
+    keep = NoteWindows(store, DataConfig(window_density_dropout=0.0, context_dropout=0.0))
+    for j, (i, k) in enumerate(keep.index[:6]):
+        token = keep[j]["tokens"][1 + 9]
+        want = window_density_bucket(window_notes_per_beat(store.notes[i].body(k)))
+        assert token == NOTE_VOCAB.id("WDENS", want)
+    drop = NoteWindows(store, DataConfig(window_density_dropout=1.0))
+    assert drop[0]["tokens"][1 + 9] == NOTE_VOCAB.id("WDENS", None)
+    # note_v1's layout (tokenizer v2) has no WDENS at all.
+    v2 = NoteWindows(store, DataConfig(window_density_dropout=0.0), version=2)
+    assert not set(v2[0]["tokens"]) & set(wd)
 
 
 def test_note_sequence_drops_reference_before_context():

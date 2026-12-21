@@ -38,6 +38,8 @@ class DataConfig:
     ref_dropout: float = 0.3  # train windows that have a reference without it too
     ref_threshold: float = 0.85  # keep a reference when its audio similarity is at least this
     max_ref_tokens: int = 256  # cap of the reference block's events
+    # note_v2 (tokenizer v3): the window's own notes per beat (WDENS) -> WDENS_NONE.
+    window_density_dropout: float = 0.3
     # Sampling weights. A difficulty window's weight is the product of these.
     characteristic_weights: dict[str, float] = field(
         default_factory=lambda: {

@@ -9,9 +9,14 @@ earlier defaults.
 
 **Above** ``SHIFT_ABOVE`` (0.75) the v0 model, which has no intensity token, is
 conditioned on the next difficulty's DIFF token. An Expert map at intensity 0.8 then
-decodes as DIFF_ExpertPlus, with Expert+ patterns at an NPS between the two. Expert+
-cannot shift, so it gets the top of its own NPS range, plus the per-window density
-feedback. NJS and reaction time always follow the **label** (``njs.JUMP_TABLE``).
+decodes as DIFF_ExpertPlus, with Expert+ patterns at an NPS between the two. NJS and
+reaction time always follow the **label** (``njs.JUMP_TABLE``).
+
+Expert+ cannot shift. With Expert decoded as Expert+ too, the two differed only by the
+human NPS step (about 1.2x) and played alike (playtest, 2026-10-29). So above 0.75 the top
+label wants at least ``TOP_STEP`` x the NPS the label below it wants (``IntensityPlan.
+stepped``), and the model may condition it up to ``TOP_ROOM`` x that, past the human p95
+cap the shifted labels keep.
 
 The rules' hard ceilings follow the shift (``relaxed_rules``). The label's NPS ceiling is
 raised to the human p95 peak 2-s NPS of the difficulty it is decoded as, and its minimum
@@ -38,6 +43,8 @@ from bsmapper.schema import Characteristic, Difficulty, DifficultyMap
 DEFAULT_INTENSITY = 0.5
 SHIFT_ABOVE = 0.75
 P_LOW, P_HIGH = 0.1, 0.9  # percentiles at intensity 0 and 1
+TOP_STEP = 1.35  # above SHIFT_ABOVE, the top label wants >= this x the label below it
+TOP_ROOM = 1.3  # ... and may be conditioned up to this x its wanted NPS (x the gain)
 
 # Human v0 Standard train split, NPS / fitted median NPS at the map's BPM.
 _Q = (0.1, 0.25, 0.5, 0.75, 0.9, 0.95)
@@ -94,6 +101,7 @@ class IntensityPlan:
     percentile: float
     wanted_nps: float  # NPS wanted in the finished map
     condition_as: Difficulty  # DIFF token the model is conditioned on
+    stepped: bool = False  # top label, wanted raised to TOP_STEP x the label below it
 
     @property
     def shifted(self) -> bool:
@@ -111,9 +119,18 @@ def plan(
     """Targets for a label at an intensity (see the module docstring)."""
     level = clamp_intensity(intensity)
     q = percentile(level)
-    wanted = round(target_nps(label, characteristic, bpm) * nps_ratio(label, q), 2)
+
+    def wants(d: Difficulty) -> float:
+        return round(target_nps(d, characteristic, bpm) * nps_ratio(d, q), 2)
+
+    wanted = wants(label)
     shift = not model_intensity and level > SHIFT_ABOVE
-    return IntensityPlan(label, level, q, wanted, harder(label) if shift else label)
+    top = harder(label) == label
+    if shift and top:
+        floor = round(wants(_ORDER[_ORDER.index(label) - 1]) * TOP_STEP, 2)
+        if floor > wanted:
+            return IntensityPlan(label, level, q, floor, label, stepped=True)
+    return IntensityPlan(label, level, q, wanted, harder(label) if shift and not top else label)
 
 
 def conditioning_cap(

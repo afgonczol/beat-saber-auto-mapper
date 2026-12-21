@@ -22,8 +22,10 @@ log = logging.getLogger(__name__)
 
 GeneratorChoice = Literal["auto", "model", "stub"]
 LightingSource = Literal["auto", "model", "rules"]
-# Newest first: note_v1 (intensity token, structure memory), then note_v0.
+# Newest first: note_v2 (window density), note_v1 (intensity token, structure memory),
+# then note_v0. Set ``[model] checkpoint`` to an older one to go back.
 DEFAULT_CHECKPOINTS = (
+    Path("checkpoints") / "note_v2" / "best.pt",
     Path("checkpoints") / "note_v1" / "best.pt",
     Path("checkpoints") / "note_v0" / "best.pt",
 )

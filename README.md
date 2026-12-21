@@ -1,7 +1,7 @@
 # bsmapper: Beat Saber auto mapper
 
 > **Status: early but usable.** `bsmapper generate` makes playable maps with the trained
-> note_v1 model (weights are local in `checkpoints/`, not published). **New here? Start with
+> note_v2 model (weights are local in `checkpoints/`, not published). **New here? Start with
 > [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md).** See also [docs/PLAN.md](docs/PLAN.md)
 > and [docs/GENERATION.md](docs/GENERATION.md).
 
