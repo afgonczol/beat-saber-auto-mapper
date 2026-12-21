@@ -1,7 +1,7 @@
 # Getting started
 
 bsmapper turns a song file into a Beat Saber map folder: Easy through Expert+, notes from the
-trained model (note_v1) and a lightshow, ready to drop into `CustomLevels`.
+trained model (note_v2) and a lightshow, ready to drop into `CustomLevels`.
 
 > **State of things:** notes are good, and arcs are on from Hard up. Lighting is still being
 > reworked (it can jitter). One Saber, 90° and 360° pass every rule check but still need a
@@ -10,7 +10,7 @@ trained model (note_v1) and a lightshow, ready to drop into `CustomLevels`.
 ## 1. Open a terminal in the repo
 
 All commands run from the repo folder, because the model checkpoint is looked up at
-`checkpoints/note_v1/best.pt` relative to it.
+`checkpoints/note_v2/best.pt` (else `note_v1`) relative to it.
 
 ```powershell
 cd G:\ClaudeProjects\beat-saber-auto-mapper

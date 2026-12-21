@@ -17,6 +17,8 @@ from bsmapper.tokenizer.conditioning import (
     nps_bucket,
     prefix_len,
     style_bucket,
+    window_density_bucket,
+    window_notes_per_beat,
 )
 from bsmapper.tokenizer.grammar import (
     Grammar,
@@ -142,5 +144,7 @@ __all__ = [
     "tick_error",
     "tick_to_beat",
     "version_for_vocab",
+    "window_density_bucket",
+    "window_notes_per_beat",
     "window_scene",
 ]

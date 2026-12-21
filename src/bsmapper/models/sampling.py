@@ -104,6 +104,8 @@ MaskFn = Callable[[StepState], np.ndarray | None]  # bool over the vocabulary, T
 WindowFn = Callable[[int, list[list[int]]], None]  # (window, bodies) after each window
 # (window, sequence, that sequence's generated bodies so far) -> reference events or None.
 RefFn = Callable[[int, int, list[list[int]]], list[int] | None]
+# (window, sequence) -> that window's colour notes per beat (note_v2's WDENS), or None.
+DensityFn = Callable[[int, int], float | None]
 
 
 def repetition_guidance(repetition: float | None) -> float:
@@ -316,10 +318,13 @@ class NoteSampler:
         on_window: WindowFn | None = None,
         n_windows: int | None = None,
         ref_fn: RefFn | None = None,
+        density_fn: DensityFn | None = None,
     ) -> list[list[TokenWindow]]:
         """One list of TokenWindows per conditioning (decode with ``MapTokenizer``).
 
         ``ref_fn`` gives window references (note_v1 checkpoints; ignored otherwise).
+        ``density_fn`` gives each window's notes per beat (note_v2 checkpoints, tokenizer
+        v3; ignored otherwise): it replaces the conditioning's ``window_density``.
         """
         opts = options or SamplingOptions()
         conds = [conditionings] if isinstance(conditionings, Conditioning) else list(conditionings)
@@ -327,11 +332,10 @@ class NoteSampler:
         n = feats.shape[0] // WINDOW_TICKS
         rng = np.random.default_rng(opts.seed)
         v = self.version
-        prefixes = [c.prefix_ids(version=v) for c in conds]
+        if v < 3:
+            density_fn = None
         guided = [
-            (b, c.drop_style().prefix_ids(version=v))
-            for b, c in enumerate(conds)
-            if opts.style_guidance != 1.0 and c.style is not None
+            b for b, c in enumerate(conds) if opts.style_guidance != 1.0 and c.style is not None
         ]
         if not self.supports_references or opts.repetition_guidance == 0.0:
             ref_fn = None
@@ -339,6 +343,11 @@ class NoteSampler:
         history: list[list[list[int]]] = [[] for _ in conds]  # generated bodies per sequence
         prev: list[list[int]] = [[] for _ in conds]
         for k in range(n):
+            window_conds = [
+                replace(c, window_density=density_fn(k, b)) if density_fn else c
+                for b, c in enumerate(conds)
+            ]
+            prefixes = [c.prefix_ids(version=v) for c in window_conds]
             memory = self._encode(feats, k)
             contexts = [
                 tail_context(p, NOTE_GRAMMAR, opts.context_events) if k else [] for p in prev
@@ -350,7 +359,8 @@ class NoteSampler:
                 for pre, blk, ctx in zip(prefixes, blocks, contexts, strict=True)
             ]
             guidance = []
-            for b, uncond in guided:
+            for b in guided:
+                uncond = window_conds[b].drop_style().prefix_ids(version=v)
                 guidance.append((b, len(prompts), opts.style_guidance))
                 prompts.append([BOS, *uncond, *blocks[b], *contexts[b], SEP])
             if opts.repetition_guidance != 1.0:

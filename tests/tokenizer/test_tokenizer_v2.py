@@ -1,6 +1,7 @@
-"""Tokenizer v2 (note_v1): INTENSITY prefix, reference blocks, v1 compatibility."""
+"""Tokenizer v2 (note_v1): INTENSITY prefix, reference blocks, v1 compatibility; v3 WDENS."""
 
 import hashlib
+from dataclasses import replace
 
 import pytest
 
@@ -22,14 +23,16 @@ from bsmapper.tokenizer import (
     prefix_len,
     span_tokens,
     version_for_vocab,
+    window_density_bucket,
+    window_notes_per_beat,
 )
 
 V = NOTE_VOCAB
 
 
 def test_v1_ids_are_a_prefix_of_v2():
-    assert NOTE_VOCAB_SIZES == {1: 655, 2: 663}
-    assert len(V) == 663
+    assert NOTE_VOCAB_SIZES == {1: 655, 2: 663, 3: 681}
+    assert len(V) == 681
     # Every v1 id keeps its name (the hash of the 655 v1 names as note_v0 was trained).
     names = "|".join(V.names(range(655))).encode()
     assert hashlib.sha1(names).hexdigest() == "269ea5736cd23e427721439d13ff040d070f58c3"
@@ -37,7 +40,9 @@ def test_v1_ids_are_a_prefix_of_v2():
         "INTENSITY_0", "INTENSITY_1", "INTENSITY_2", "INTENSITY_3", "INTENSITY_4",
         "INTENSITY_NONE", "REF", "REF_END",
     ]  # fmt: skip
+    assert V.names(range(663, 681)) == [f"WDENS_{i}" for i in range(17)] + ["WDENS_NONE"]
     assert version_for_vocab(655) == 1 and version_for_vocab(663) == 2
+    assert version_for_vocab(681) == 3
     with pytest.raises(ValueError):
         version_for_vocab(600)
 
@@ -51,14 +56,28 @@ def test_intensity_buckets():
 def test_prefix_versions():
     request = GenerationRequest(Characteristic.STANDARD, Difficulty.EXPERT, intensity=0.95)
     cond = Conditioning.from_request(request)
-    v2, v1 = cond.prefix_ids(), cond.prefix_ids(version=1)
+    v2, v1 = cond.prefix_ids(version=2), cond.prefix_ids(version=1)
     assert len(v1) == prefix_len(1) == 8 and len(v2) == prefix_len(2) == 9
     assert v2[:8] == v1 and V.name(v2[8]) == "INTENSITY_4"
     assert max(v1) < NOTE_VOCAB_SIZES[1]
     assert V.name(cond.drop_intensity().prefix_ids()[8]) == "INTENSITY_NONE"
     back = Conditioning.from_prefix(v2)
-    assert back.intensity == pytest.approx(0.95) and back.prefix_ids() == v2
+    assert back.intensity == pytest.approx(0.95) and back.prefix_ids(version=2) == v2
     assert Conditioning.from_prefix(v1).intensity is None
+    # v3 (note_v2) appends the window's notes per beat.
+    v3 = replace(cond, window_density=2.2).prefix_ids()
+    assert len(v3) == prefix_len(3) == 10 and v3[:9] == v2 and V.name(v3[9]) == "WDENS_9"
+    assert V.name(cond.prefix_ids()[9]) == "WDENS_NONE"
+    assert Conditioning.from_prefix(v3).window_density == pytest.approx(2.25)
+    assert Conditioning.from_prefix(v2).window_density is None
+
+
+def test_window_density_buckets():
+    assert [window_density_bucket(x) for x in (0.0, 0.124, 0.125, 1.0, 2.9, 3.0, 9.0)] == [
+        0, 0, 1, 5, 10, 11, 16,
+    ]  # fmt: skip
+    body = NOTE_VOCAB.ids("TIME")[:1] + [NOTE_VOCAB.id("NOTE", Color.RED)] * 8
+    assert window_notes_per_beat(body) == pytest.approx(0.5)
 
 
 def _map(*beats_cols):

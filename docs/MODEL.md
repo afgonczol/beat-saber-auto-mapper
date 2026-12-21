@@ -294,6 +294,69 @@ tree), and `watchdog.pid` the watchdog. `stop` writes a `STOP` file so the watch
 not restart the run. A pause loses at most the steps since the last snapshot (1k steps
 early on, 2k later; about 8–16 min).
 
+## note_v2: window density
+
+note_v1 follows its NPS token only loosely near the top of the Expert+ range. On six songs
+(2026-10-29), Expert+ decoded without feedback reached 76% of the NPS it was conditioned on,
+and at best 91% (at 1.8×); asking for more beyond that made it sparser again. Neither the
+rule masks (83% without them) nor top-p sampling caused it. The cause is in training:
+every window carries the whole map's NPS, and how dense one window is depends far more on
+its own music than on that number, so the model learned to treat it as a weak hint.
+
+### What changed
+
+- **`WDENS` prefix token** (tokenizer v3, `WDENS_0..16`, `_NONE`): the colour notes per
+  beat of this 16-beat window (`tokenizer.window_notes_per_beat`), bucketed by
+  `vocab.WDENS_EDGES` (steps of 12–25% above one note per beat). It is the 10th prefix
+  token, after `INTENSITY`. Training drops it to `WDENS_NONE` 30% of the time
+  (`window_density_dropout`), so v2 also maps without window targets.
+- **Fine-tune, not a new run**: same architecture as v1, initialised from
+  `checkpoints/note_v1/best.pt` (`run.init_from`; the 18 new embedding rows start at the
+  mean of the old ones). 20k steps at peak lr 1e-4 with 1k warmup, notes only (lights
+  are not trained; generation keeps note_v1's lighting decoder). note_v1 is untouched.
+- **Sampling**: `NoteSampler.generate(..., density_fn=fn)`, where `fn(window, sequence)`
+  returns that window's notes per beat (or None for `WDENS_NONE`). Older checkpoints
+  ignore it. WS7 builds the targets from the song (`docs/GENERATION.md`, "note_v2").
+
+### Run
+
+- **Config**: `configs/note_v2.yaml`. Code snapshot and controls in
+  `checkpoints/note_v2/code/` (`control.py start|stop|status`, as for v1).
+- A 60-step smoke run started at note loss 1.40 (v1's best val: 1.42), so the weights
+  carried over; 3.3 steps/s without the lighting decoder, about 1.7 h for 20k steps.
+- The config copied the current default light vocabulary (532, light prompt v2) although
+  lights were not trained, which would have handed v2's lights untrained prompt rows at
+  generation. `best.pt` was trimmed to note_v1's 500 light rows (identical to v1's) and
+  `light_vocab: 500` is now in the config; `step_0020000.pt` keeps the untrimmed weights.
+- Trained 2026-10-30, 1.8 h. Val note loss fell from 1.431 (step 2k) to 1.417 (20k),
+  still easing; best.pt is step 20k. The val windows carry `WDENS` too, so this is not
+  directly comparable with v1's 1.419.
+
+### Results
+
+Full pipeline (`Pipeline.generate_mode`), Standard Expert and Expert+ at intensity 0.8,
+six songs from 70 to 154 BPM, seeds 0 and 1 (12 runs per model). Reach is achieved / wanted
+NPS. Density variety is over the mapped span: CV of the 16-beat window note counts, and
+their Spearman correlation with the window's spectral flux (human: 0.26 and 0.57).
+
+| | note_v1 | note_v2 |
+|---|---|---|
+| Expert+ / Expert NPS (median) | 1.19 | 1.29 |
+| runs under 1.2× | 7 of 12 | 2 of 12 |
+| Expert reach | 1.09 | 0.99 |
+| Expert+ reach | 0.92 | 0.93 |
+| window CV, Expert / Expert+ | 0.23 / 0.22 | 0.27 / 0.25 |
+| flux Spearman, Expert / Expert+ | 0.29 / 0.46 | 0.74 / 0.68 |
+| rule errors / warnings per 100 notes | 0 / ≤0.1 | 0 / ≤0.2 |
+| generation time (12 runs) | 1450 s | 1279 s |
+
+v2 keeps Expert on target instead of 9% over, so the step to Expert+ comes from both
+ends. Density varies between sections as much as in human maps and follows the music more
+closely than v1 did. Expert+ still falls short on the two slow songs (70 and 80 BPM),
+where its target is over four notes per beat. A boosted copy asking 1.5× instead of 1.25×
+reached 0.97 on Expert+ but also raised Expert (step 1.24, 3 of 12 under 1.2), so the
+default stays 1.25.
+
 ## light_v2: style token and scene plan (WS8b phase 2)
 
 A lights-only fine-tune of note_v1 (`configs/light_v2.yaml`). The design and the data are

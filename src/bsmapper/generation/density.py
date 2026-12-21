@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from bsmapper.schema import Characteristic, Difficulty
+from bsmapper.tokenizer.grid import WINDOW_BEATS, WINDOW_TICKS
 
 # Standard: nps = slope * bpm + intercept, clamped to [lo, hi].
 NPS_FIT: dict[Difficulty, tuple[float, float, float, float]] = {
@@ -63,11 +64,23 @@ GAP_LIMIT_BEATS: dict[Difficulty, float] = {
 }
 SILENT_RMS = 0.02  # beat-synchronous RMS (song-relative) below this is silence
 QUIET_SHARE = 0.5  # a gap is in quiet music when its median RMS is below this x the song's
+# note_v2's per-window targets (``window_targets``). In 800 human Standard Expert and
+# Expert+ maps, a window's note count follows its spectral flux best (median within-map
+# Spearman 0.57; RMS 0.51, onset strength 0.23), and window counts vary 26% around the
+# map's mean (median coefficient of variation).
+WINDOW_SPREAD = 0.26  # spread of the targets around the song's mean, in flux z-scores
+WINDOW_SHAPE_RANGE = (0.35, 1.8)  # each window's target stays within this x the mean
+SILENT_ACTIVITY = 0.15  # windows quieter than this (``Loudness.activity``) get no notes
+FLUX_COLUMN = 81  # map-grid feature layout: mel 0..79, onset 80, flux 81, rms 82
 
 
 # note_v1 follows its NPS token much more closely (calibrated in ``NPS_GAIN_BY_VERSION``).
 NPS_GAIN_V1: dict[Difficulty, float] = dict.fromkeys(Difficulty, 1.0)
-NPS_GAIN_BY_VERSION: dict[int, dict[Difficulty, float]] = {1: NPS_GAIN, 2: NPS_GAIN_V1}
+NPS_GAIN_BY_VERSION: dict[int, dict[Difficulty, float]] = {
+    1: NPS_GAIN,
+    2: NPS_GAIN_V1,
+    3: NPS_GAIN_V1,  # note_v2: v1 fine-tuned, same NPS token
+}
 
 
 def gains_for(version: int) -> dict[Difficulty, float]:
@@ -100,6 +113,41 @@ class Loudness:
     def loud(self, start_beat: float, end_beat: float) -> bool:
         seg = self.rms[int(start_beat * 24) : int(end_beat * 24)]
         return len(seg) > 0 and float(np.median(seg)) >= self.quiet
+
+
+def window_targets(
+    feats: np.ndarray,
+    window_seconds: np.ndarray,
+    wanted_nps: float,
+    loudness: Loudness,
+    spread: float = WINDOW_SPREAD,
+) -> np.ndarray:
+    """Colour notes per beat wanted in each 16-beat window (note_v2's ``WDENS``).
+
+    The shape follows the window's spectral flux, ``spread`` z-scores wide, and silent
+    windows get none. It is scaled so the song as a whole averages ``wanted_nps``.
+    """
+    n = len(window_seconds)
+    flux = np.array(
+        [
+            feats[k * WINDOW_TICKS : (k + 1) * WINDOW_TICKS, FLUX_COLUMN].astype(np.float64).mean()
+            for k in range(n)
+        ]
+    )
+    active = np.array(
+        [
+            loudness.activity(k * WINDOW_BEATS, (k + 1) * WINDOW_BEATS) >= SILENT_ACTIVITY
+            for k in range(n)
+        ]
+    )
+    if not active.any():
+        return np.zeros(n)
+    f = flux[active]
+    z = (flux - f.mean()) / f.std() if f.std() > 0 else np.zeros(n)
+    shape = np.where(active, np.clip(1.0 + spread * z, *WINDOW_SHAPE_RANGE), 0.0)
+    secs = np.asarray(window_seconds, dtype=np.float64)
+    shape *= secs[active].sum() / max(float((shape * secs).sum()), 1e-9)  # song mean = wanted
+    return wanted_nps * secs * shape / WINDOW_BEATS
 
 
 def loud_gaps(beats: list[float], loudness: Loudness, limit: float) -> list[float]:

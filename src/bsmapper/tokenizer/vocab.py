@@ -15,6 +15,7 @@ v     size   added
 ====  =====  ==========================================================
 1     655    everything up to ``SLICE`` (note_v0)
 2     663    ``INTENSITY_0..4``, ``INTENSITY_NONE``, ``REF``, ``REF_END`` (note_v1)
+3     681    ``WDENS_0..16``, ``WDENS_NONE``: notes per beat in this window (note_v2)
 ====  =====  ==========================================================
 
 The lighting vocabulary is versioned the same way (``LIGHT_VOCAB_SIZES``):
@@ -59,7 +60,10 @@ STYLE_BUCKETS = 5
 # Intensity bucket edges (0..1 within the difficulty label): 0.5 is a typical human map,
 # INTENSITY_4 the hardest 10%.
 INTENSITY_EDGES = (0.2, 0.4, 0.6, 0.9)
-TOKENIZER_VERSION = 2
+# Window density bucket edges, in colour notes per beat over the 16-beat window (v3). A
+# 120 BPM Expert+ at 6 NPS is about 3. Steps are 12-25% above one note per beat.
+WDENS_EDGES = (0.125, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0, 6.0, 8.0)
+TOKENIZER_VERSION = 3
 DUR_MAX_BEATS = 16  # whole-beat duration tokens DUR_1..DUR_16, repeated for longer spans
 
 # Event types the lighting vocabulary covers: lights, rings, lasers, utility, special.
@@ -240,6 +244,8 @@ def build_note_vocab() -> Vocab:
             ("INTENSITY", [*range(len(INTENSITY_EDGES) + 1), None], _nullable_name),
             ("REF", [None], _default_name),  # reference window: REF <events> REF_END
             ("REF_END", [None], _default_name),
+            # --- v3 (append only) ---
+            ("WDENS", [*range(len(WDENS_EDGES) + 1), None], _nullable_name),
         ]
     )
 
@@ -274,7 +280,11 @@ def _palette_name(group: str, value: Any) -> str:
 
 
 NOTE_VOCAB = build_note_vocab()
-NOTE_VOCAB_SIZES = {1: NOTE_VOCAB.id("INTENSITY", 0), 2: len(NOTE_VOCAB)}
+NOTE_VOCAB_SIZES = {
+    1: NOTE_VOCAB.id("INTENSITY", 0),
+    2: NOTE_VOCAB.id("WDENS", 0),
+    3: len(NOTE_VOCAB),
+}
 
 
 def version_for_vocab(size: int) -> int:
@@ -299,5 +309,6 @@ def light_version_for_vocab(size: int) -> int:
 
 assert NOTE_VOCAB.id("PAD") == PAD and NOTE_VOCAB.id("SEP") == SEP
 assert NOTE_VOCAB_SIZES[1] == 655, "v1 ids changed: note_v0 checkpoints would break"
+assert NOTE_VOCAB_SIZES[2] == 663, "v2 ids changed: note_v1 checkpoints would break"
 assert LIGHT_VOCAB.id("BOS") == BOS and LIGHT_VOCAB.id("EOS") == EOS
 assert LIGHT_VOCAB_SIZES[1] == 500, "light v1 ids changed: note_v0/v1 checkpoints would break"

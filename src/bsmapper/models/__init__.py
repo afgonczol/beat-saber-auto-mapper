@@ -10,6 +10,7 @@ from bsmapper.models.checkpoint import load_model, model_state
 from bsmapper.models.config import FEATURE_DIM, ModelConfig
 from bsmapper.models.mapper import AudioEncoder, MapperModel, NoteMemory, TokenDecoder
 from bsmapper.models.sampling import (
+    DensityFn,
     LightSampler,
     MaskFn,
     NoteSampler,
@@ -24,6 +25,7 @@ from bsmapper.models.sampling import (
 
 __all__ = [
     "FEATURE_DIM",
+    "DensityFn",
     "AudioEncoder",
     "LightSampler",
     "MapperModel",

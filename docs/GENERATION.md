@@ -32,12 +32,12 @@ the model whenever the notes come from it. The checkpoint is, in order:
 
 1. `--model PATH`
 2. `[model] checkpoint` in `~/.bsmapper/config.toml`
-3. `checkpoints/note_v1/best.pt`, then `checkpoints/note_v0/best.pt`, under the current folder
+3. `checkpoints/note_v2/best.pt`, then `note_v1`, then `note_v0`, under the current folder
    or the repository
 
 ```toml
 [model]
-checkpoint = 'G:\ClaudeProjects\beat-saber-auto-mapper\checkpoints\note_v0\best.pt'
+checkpoint = 'G:\ClaudeProjects\beat-saber-auto-mapper\checkpoints\note_v1\best.pt'
 ```
 
 The model is loaded once per process (`runtime.load_cached`), on CUDA when available
@@ -152,10 +152,11 @@ typical level.
 
 ## note_v1
 
-note_v1 is the default checkpoint; note_v0 still works with `--model
-checkpoints/note_v0/best.pt`. The tokenizer version comes from the checkpoint's
+note_v1 was the default checkpoint until note_v2; both it and note_v0 still work with
+`--model` or `[model] checkpoint`. The tokenizer version comes from the checkpoint's
 vocabulary (`ModelGenerator.version`):
 
+- version 3 (note_v2) adds the per-window density token (see "note_v2" below);
 - version 2 (note_v1) has the INTENSITY token and the structure memory;
 - version 1 (note_v0) has neither.
 
@@ -229,6 +230,39 @@ Wanted NPS at 0.8 (Hard / Expert / Expert+): Stronger 3.22 / 4.13 / 5.04, Toxic 
 - **Time**: about the same for both models, 53–74 s for three difficulties. note_v1's
   decoder is larger, but it needed fewer retries.
 
+## note_v2
+
+note_v2 (`docs/MODEL.md`, "note_v2") is note_v1 fine-tuned with a per-window density
+token, and the default checkpoint since 2026-10-31. To go back to note_v1, point
+`[model] checkpoint` at it (or pass `--model`); without `checkpoints/note_v2/best.pt` the
+default list falls back to note_v1 by itself.
+
+```toml
+[model]
+checkpoint = 'G:\ClaudeProjects\beat-saber-auto-mapper\checkpoints\note_v1\best.pt'
+```
+
+Its lights come from note_v1's lighting decoder, unchanged (the fine-tune trained notes
+only), on top of the fine-tuned audio encoder.
+
+With a version 3 checkpoint, `ModelGenerator` gives every window its own target, in
+colour notes per beat (`density.window_targets`):
+
+- **Shape**: the window's spectral flux, `WINDOW_SPREAD` (0.26) z-scores wide and kept
+  within 0.35–1.8× the mean (`WINDOW_SHAPE_RANGE`). In 800 human Standard Expert and
+  Expert+ maps, flux tracks a window's note count best (median within-map Spearman 0.57;
+  RMS 0.51, onset strength 0.23), and window counts vary 26% around the map's mean.
+  Windows quieter than `SILENT_ACTIVITY` get no notes.
+- **Level**: scaled so the song as a whole averages the wanted NPS. (The v1 feedback aims
+  each window at wanted × loudness, capped at the song's median, which pulls whole songs
+  under the wanted NPS.)
+- **Feedback**: the boosted copy asks each window for `window_boost` (1.25) × its target,
+  and the feedback keeps whichever copy lands closer to the target's note count.
+
+On six songs at intensity 0.8 (`docs/MODEL.md`, "note_v2", Results), Expert+ came out a
+median 1.29× as dense as Expert (note_v1: 1.19×), and 2 of 12 runs got the "only Nx as
+dense" note (note_v1: 7). Window density varies as much as in human maps (CV 0.25–0.27).
+
 ## Intensity
 
 `--intensity` (0 to 1) sets how hard a map is *within* its label (`generation.intensity`).
@@ -241,8 +275,16 @@ The server's `intensity` job option and the web UI's Intensity slider work the s
   median at the map's BPM, from the v0 Standard train split.
 - **Above 0.75**: the v0 model has no intensity token, so a label is decoded with the
   next difficulty's DIFF token (Hard as Expert, Expert as Expert+) at its own percentile
-  target. Expert+ cannot shift, so it gets the top of its NPS range, plus the per-window
-  density feedback. The gap limit is the harder difficulty's.
+  target. The gap limit is the harder difficulty's.
+- **Expert+ above 0.75** cannot shift. With Expert decoded as Expert+ as well, the two
+  were apart only by the human NPS step (about 1.2×) and played alike. So Expert+ wants at
+  least `TOP_STEP` (1.35) × Expert's wanted NPS, and may be conditioned up to `TOP_ROOM`
+  (1.3) × that, past the human p95 cap the shifted labels keep. note_v1 delivers only
+  about 75% of what Expert+ is conditioned on up there (91% at best, at 1.8×; 2026-10-29),
+  so the step it reaches is nearer 1.1×. The model's NPS still
+  varies about 25% from run to run, so the pipeline also checks the result. If Expert+
+  comes out under 1.2× Expert's actual NPS, nothing is redone: the run gets a note
+  suggesting Expert+ be regenerated with another seed (`Pipeline._top_gap_notes`).
 - **NJS and reaction time** always follow the label's table, so the note speed doesn't
   change.
 - **Rule ceilings** follow the shift, but only up to what human maps of the harder

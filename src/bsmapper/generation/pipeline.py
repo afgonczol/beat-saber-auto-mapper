@@ -63,6 +63,8 @@ RETRY_NPS_RATIO = 0.8
 MIN_SHIFTED_REACH = 0.85
 # ... and below this share of its typical (intensity 0.5) NPS is redone unshifted.
 MIN_SHIFTED_SHARE = 0.8
+# Above 0.75 Expert+ under this x Expert's NPS gets a note (nothing is redone).
+MIN_TOP_GAP = 1.2
 PREVIEW_S = 10.0
 _UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
 
@@ -384,6 +386,31 @@ class Pipeline:
             harder = res
         return results[::-1]
 
+    def _top_gap_notes(self, results: list[DifficultyResult], opts: GenerateOptions) -> list[str]:
+        """Notes for modes whose Expert+ is barely denser than a shifted Expert.
+
+        Above 0.75 Expert is decoded with Expert+'s DIFF token, so density is most of what
+        tells the two apart, and the model's NPS varies about 25% from run to run. Nothing
+        is redone: the note suggests regenerating Expert+ with another seed.
+        """
+        shifts = getattr(self.generator, "shifts_intensity", False)
+        if not shifts or clamp_intensity(opts.intensity) <= SHIFT_ABOVE:
+            return []
+        found = {(r.dmap.characteristic, r.dmap.difficulty): r for r in results}
+        notes = []
+        for mode in dict.fromkeys(r.dmap.characteristic for r in results):
+            top = found.get((mode, Difficulty.EXPERT_PLUS))
+            below = found.get((mode, Difficulty.EXPERT))
+            if top is None or below is None or top.nps >= MIN_TOP_GAP * below.nps:
+                continue
+            log.warning("%s Expert+ %.2f NPS vs Expert %.2f", mode, top.nps, below.nps)
+            notes.append(
+                f"{mode} Expert+ is only {top.nps / max(below.nps, 1e-9):.2f}x as dense as "
+                f"Expert ({top.nps:.2f} vs {below.nps:.2f} NPS); regenerate Expert+ with "
+                "another seed for a clearer step up."
+            )
+        return notes
+
     def _not_easier(self, song, beatmap, characteristic, diff, opts, res, overrides):
         """Keep shifted labels (intensity > 0.75) from landing at or below a typical map.
 
@@ -523,7 +550,7 @@ class Pipeline:
         progress("rules", 0.72, _rules_message(results))
         progress("lighting", 0.75, f"Lighting ({opts.lighting})")
         self.last_lighting, note = self.light(song, beatmap, opts)
-        self.last_notes = [note] if note else []
+        self.last_notes = ([note] if note else []) + self._top_gap_notes(results, opts)
         return beatmap, results
 
     def song_beatmap(self, song: Song) -> Beatmap:

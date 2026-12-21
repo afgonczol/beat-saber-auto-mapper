@@ -43,14 +43,13 @@ from bsmapper.schema import (  # noqa: E402
     DifficultyMap,
     Lightshow,
 )
-from bsmapper.tokenizer import NOTE_GRAMMAR, NOTE_VOCAB  # noqa: E402
+from bsmapper.tokenizer import NOTE_GRAMMAR, NOTE_VOCAB, NOTE_VOCAB_SIZES  # noqa: E402
 
 V = NOTE_VOCAB
 FAST = ModelSettings(max_body_tokens=48, style_guidance=1.5)
 
 
-@pytest.fixture(scope="module")
-def tiny_model() -> MapperModel:
+def _tiny(note_vocab: int) -> MapperModel:
     torch.manual_seed(0)
     cfg = ModelConfig(
         d_model=32,
@@ -64,8 +63,21 @@ def tiny_model() -> MapperModel:
         max_len=192,
         light_max_len=192,
         note_memory_len=128,
+        note_vocab=note_vocab,
     )
     return MapperModel(cfg).eval()
+
+
+@pytest.fixture(scope="module")
+def tiny_model() -> MapperModel:
+    """note_v1's layout (tokenizer v2)."""
+    return _tiny(NOTE_VOCAB_SIZES[2])
+
+
+@pytest.fixture(scope="module")
+def tiny_v2() -> MapperModel:
+    """note_v2's layout (tokenizer v3: window density)."""
+    return _tiny(NOTE_VOCAB_SIZES[3])
 
 
 @pytest.fixture(scope="module")
@@ -246,6 +258,28 @@ def test_high_intensity_conditions_on_the_next_difficulty(tiny_model, analysis) 
     assert report.errors == []
 
 
+def test_stepped_top_label_may_be_conditioned_past_the_human_p95(
+    tiny_model, analysis, monkeypatch
+) -> None:
+    from bsmapper.generation import model as model_mod
+    from bsmapper.generation.density import gains_for
+    from bsmapper.generation.intensity import TOP_ROOM, conditioning_cap
+
+    seen: list[GenerationRequest] = []
+    real = model_mod.Conditioning.from_request
+    monkeypatch.setattr(model_mod.Conditioning, "from_request", lambda r: seen.append(r) or real(r))
+    gen = ModelGenerator(tiny_model, FAST)
+    gen.generate_many(analysis, [req(Difficulty.EXPERT_PLUS, intensity=1.0, seed=2)])
+    (p,) = gen.last_plans
+    assert p.stepped
+    bpm = tempo_beatmap(analysis).bpm
+    gains = gains_for(gen.version)
+    cap = conditioning_cap(Difficulty.EXPERT_PLUS, Characteristic.STANDARD, bpm, gains)
+    room = round(p.wanted_nps * gains[Difficulty.EXPERT_PLUS] * TOP_ROOM, 2)
+    boosted = round(p.wanted_nps * gains[Difficulty.EXPERT_PLUS] * FAST.density_boosts[0], 2)
+    assert max(r.target_nps for r in seen) == pytest.approx(min(max(cap, room), boosted), abs=0.01)
+
+
 def repeating_analysis(duration: float = 48.0):
     """A synthetic song whose second half repeats the first (chroma, mel, onsets)."""
     a = make_analysis(duration=duration)
@@ -306,7 +340,7 @@ def test_lighting_prefix_follows_the_checkpoint_version(analysis) -> None:
     assert isinstance(lights, Lightshow)
 
 
-def test_note_v1_is_the_default_checkpoint(tmp_path, monkeypatch) -> None:
+def test_note_v2_is_the_default_checkpoint(tmp_path, monkeypatch) -> None:
     from bsmapper.generation.runtime import DEFAULT_CHECKPOINTS, find_checkpoint
 
     monkeypatch.setattr(runtime_mod, "REPO_ROOT", tmp_path / "repo")
@@ -315,6 +349,54 @@ def test_note_v1_is_the_default_checkpoint(tmp_path, monkeypatch) -> None:
         (tmp_path / d).parent.mkdir(parents=True)
         (tmp_path / d).write_bytes(b"x")
     assert find_checkpoint() == tmp_path / DEFAULT_CHECKPOINTS[0]
-    assert "note_v1" in str(DEFAULT_CHECKPOINTS[0])
-    (tmp_path / DEFAULT_CHECKPOINTS[0]).unlink()
+    assert "note_v2" in str(DEFAULT_CHECKPOINTS[0])
+    assert "note_v1" in str(DEFAULT_CHECKPOINTS[1])
+    (tmp_path / DEFAULT_CHECKPOINTS[0]).unlink()  # without note_v2, note_v1
     assert find_checkpoint() == tmp_path / DEFAULT_CHECKPOINTS[1]
+
+
+def test_sampler_sets_each_windows_density_token(tiny_v2, tiny_model, analysis) -> None:
+    from bsmapper.models import NoteSampler, SamplingOptions
+    from bsmapper.tokenizer import Conditioning, window_density_bucket
+
+    feats = song_features(analysis, tempo_beatmap(analysis))
+    cond = Conditioning(Characteristic.STANDARD, Difficulty.EXPERT, nps=4.0, style=0.5)
+    opts = SamplingOptions(seed=1, max_body_tokens=24, style_guidance=1.5)
+
+    def fn(k, b):
+        return 0.5 + k + b
+
+    out = NoteSampler(tiny_v2).generate(feats, [cond, cond], opts, density_fn=fn)
+    for b, windows in enumerate(out):
+        assert [w.prefix[9] for w in windows] == [
+            V.id("WDENS", window_density_bucket(fn(k, b))) for k in range(len(windows))
+        ]
+    # note_v1's layout has no WDENS: the callback is ignored.
+    (old,) = NoteSampler(tiny_model).generate(feats, [cond], opts, density_fn=fn)
+    assert all(len(w.prefix) == 9 for w in old)
+
+
+def test_v2_asks_each_window_for_its_target(tiny_v2, analysis, monkeypatch) -> None:
+    from bsmapper.generation.density import window_targets
+    from bsmapper.models import NoteSampler
+
+    seen = {}
+    real = NoteSampler.generate
+
+    def spy(self, *args, **kwargs):
+        seen.update(kwargs)
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(NoteSampler, "generate", spy)
+    gen = ModelGenerator(tiny_v2, FAST)
+    assert gen.version == 3
+    (dmap,) = gen.generate_many(analysis, [req(Difficulty.EXPERT, target_nps=4.0, seed=3)])
+    assert dmap.difficulty == Difficulty.EXPERT
+    beatmap = tempo_beatmap(analysis)
+    feats = song_features(analysis, beatmap)
+    secs = np.diff([beatmap.beat_to_seconds(16.0 * k) for k in range(4)])
+    want = window_targets(feats, secs, 4.0, Loudness(feats[:, -1]))
+    fn = seen["density_fn"]
+    assert [fn(k, 0) for k in range(3)] == pytest.approx(want)
+    # The boosted copy (row 1) asks every window for window_boost x more.
+    assert [fn(k, 1) for k in range(3)] == pytest.approx(want * FAST.window_boost)

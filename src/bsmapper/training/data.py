@@ -28,6 +28,7 @@ import logging
 import random
 from collections import defaultdict
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -51,6 +52,7 @@ from bsmapper.tokenizer import (
     LightPrompt,
     span_tokens,
     tail_context,
+    window_notes_per_beat,
     window_scene,
 )
 from bsmapper.training.config import DataConfig
@@ -131,6 +133,8 @@ class NoteWindows(Dataset):
             drop_intensity=rng.random() < cfg.intensity_dropout,
         )
         track = store.notes[i]
+        if self.version >= 3 and not rng.random() < cfg.window_density_dropout:
+            cond = replace(cond, window_density=window_notes_per_beat(track.body(k)))
         context = []
         if k and not rng.random() < cfg.context_dropout:
             context = tail_context(track.body(k - 1), NOTE_GRAMMAR, cfg.context_events)

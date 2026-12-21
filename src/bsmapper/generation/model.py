@@ -42,12 +42,19 @@ import numpy as np
 
 from bsmapper.generation.density import (
     GAP_LIMIT_BEATS,
+    WINDOW_SPREAD,
     Loudness,
     conditioning_nps,
     gains_for,
     loud_gaps,
+    window_targets,
 )
-from bsmapper.generation.intensity import SHIFT_ABOVE, checker_for, conditioning_cap
+from bsmapper.generation.intensity import (
+    SHIFT_ABOVE,
+    TOP_ROOM,
+    checker_for,
+    conditioning_cap,
+)
 from bsmapper.generation.intensity import plan as intensity_plan
 from bsmapper.generation.njs import njs_and_offset
 from bsmapper.generation.timing import tempo_beatmap
@@ -70,6 +77,7 @@ from bsmapper.tokenizer import (
     NOTE_GRAMMAR,
     NOTE_VOCAB,
     TICKS_PER_BEAT,
+    WINDOW_BEATS,
     WINDOW_TICKS,
     Conditioning,
     MapTokenizer,
@@ -111,6 +119,10 @@ class ModelSettings:
     # (0 to 18), 0.3 gave 20 (1 to 46) and 0.7 gave 53 (10 to 96). Human maps that use arcs
     # have a median of 13 to 18 and a p75 of 23 to 29. 0 = the model's own rate.
     arc_bias: float = 0.3
+    # note_v2 (tokenizer v3): spread of the per-window targets (``density.window_targets``)
+    # and how much more the boosted copies ask of each window.
+    window_spread: float = WINDOW_SPREAD
+    window_boost: float = 1.25
 
 
 def song_features(
@@ -299,6 +311,9 @@ class DensityFeedback:
     loudness: Loudness
     beatmap: Beatmap
     margin: float = 0.05
+    # Colour notes per beat wanted in each window, per request (note_v2, ``window_targets``);
+    # None = the wanted NPS x the window's loudness.
+    targets: list[np.ndarray | None] | None = None
     boosted: list[int] | None = None  # windows taken from a boosted candidate, per request
     last_note: list[float | None] | None = None
     windows: int = 0
@@ -314,7 +329,11 @@ class DensityFeedback:
             cands = [_note_beats(k, bodies[r]) for r in rows]
             best = 0
             if len(rows) > 1:
-                scores = [self.score(g, k, c) + self.margin * j for j, c in enumerate(cands)]
+                counts = [_note_count(bodies[r]) for r in rows]
+                scores = [
+                    self.score(g, k, c, n) + self.margin * j
+                    for j, (c, n) in enumerate(zip(cands, counts, strict=True))
+                ]
                 best = int(np.argmin(scores))
             if best:
                 self.boosted[g] += 1  # type: ignore[index]
@@ -326,17 +345,30 @@ class DensityFeedback:
             if cands[best]:
                 self.last_note[g] = cands[best][-1]  # type: ignore[index]
 
-    def score(self, g: int, k: int, beats: list[float]) -> float:
-        """Lower is better: distance from the expected note count, plus loud gaps."""
+    def score(self, g: int, k: int, beats: list[float], count: int | None = None) -> float:
+        """Lower is better: distance from the expected note count, plus loud gaps.
+
+        ``beats`` are the window's note times (a double counts once); with ``targets``
+        the expected count is of notes (``count``, a double counts twice), as in WDENS.
+        """
         start, end = k * 16.0, (k + 1) * 16.0
-        seconds = self.beatmap.beat_to_seconds(end) - self.beatmap.beat_to_seconds(start)
-        expected = self.wanted[g] * seconds * self.loudness.activity(start, end)
-        density = abs(len(beats) - expected) / max(expected, 2.0)
+        if self.targets is not None and self.targets[g] is not None:
+            expected = float(self.targets[g][k]) * 16.0
+            n = len(beats) if count is None else count
+        else:
+            seconds = self.beatmap.beat_to_seconds(end) - self.beatmap.beat_to_seconds(start)
+            expected = self.wanted[g] * seconds * self.loudness.activity(start, end)
+            n = len(beats)
+        density = abs(n - expected) / max(expected, 2.0)
         last = self.last_note[g]  # type: ignore[index]
         seq = [last if last is not None else start, *beats, end]
         limit = self.gap_limits[g]
         gaps = loud_gaps(seq, self.loudness, limit)
         return density + 0.5 * sum((gap - limit) / limit for gap in gaps)
+
+
+def _note_count(body: list[int]) -> int:
+    return sum(e.kind == "NOTE" for e in NOTE_GRAMMAR.parse(body))
 
 
 def _note_beats(k: int, body: list[int]) -> list[float]:
@@ -440,9 +472,12 @@ class ModelGenerator:
             # Above 0.75 the targets reach the top NPS buckets; keep the boosted copy within
             # what human maps of that difficulty do (intensity 0.5 is left as in #31).
             cap = math.inf
+            wanted = conditioning_nps(cond_diff, r.target_nps or 0.0, gains)
             if as_.intensity > SHIFT_ABOVE:
                 cap = conditioning_cap(cond_diff, r.characteristic, beatmap.bpm, gains)
-            base = min(conditioning_nps(cond_diff, r.target_nps or 0.0, gains), cap)
+                if as_.stepped:  # the top label above the shifted one: room past p95
+                    cap = max(cap, round(wanted * TOP_ROOM, 2))
+            base = min(wanted, cap)
             factors = (1.0, *s.density_boosts) if r.target_nps else (1.0,)
             groups.append(list(range(len(rows), len(rows) + len(factors))))
             rows += [replace(r, target_nps=round(min(base * f, cap), 2)) for f in factors]
@@ -455,14 +490,18 @@ class ModelGenerator:
         shift = self.shifts_intensity
         checkers = [checker_for(self.checker, r.intensity) if shift else self.checker for r in rows]
         masker = RuleMasker(rows, metas, beatmap, checkers, rules=s.rule_masks)
+        loudness = Loudness(feats[:, -1])
+        n_windows = max(1, math.ceil(feats.shape[0] / WINDOW_TICKS))
+        targets = self._window_targets(feats, beatmap, requests, loudness, n_windows)
         feedback = DensityFeedback(
             masker,
             groups,
             [r.target_nps or 0.0 for r in requests],
             [GAP_LIMIT_BEATS[conds_as[g[0]]] for g in groups],
-            Loudness(feats[:, -1]),
+            loudness,
             beatmap,
             s.boost_margin,
+            targets,
         )
         options = SamplingOptions(
             temperature=temperature,
@@ -478,11 +517,19 @@ class ModelGenerator:
             Conditioning.from_request(replace(r, difficulty=d))
             for r, d in zip(rows, conds_as, strict=True)
         ]
-        n_windows = max(1, math.ceil(feats.shape[0] / WINDOW_TICKS))
         sampler = NoteSampler(self.model)
         callbacks = {"mask_fn": masker.mask, "on_window": feedback.on_window}
         if refs is not None:
             callbacks["ref_fn"] = WindowRefs(refs)
+        if targets is not None:  # boosted copies ask each window for window_boost x more
+            per_row = [
+                None if targets[g] is None else targets[g] * (s.window_boost if j else 1.0)
+                for g, group in enumerate(groups)
+                for j in range(len(group))
+            ]
+            callbacks["density_fn"] = lambda k, b: (
+                None if per_row[b] is None else float(per_row[b][k])
+            )
         windows = sampler.generate(feats, conds, options, n_windows=n_windows, **callbacks)
         self.last_masked_steps += masker.masked_steps
         dmaps = []
@@ -493,6 +540,19 @@ class ModelGenerator:
             dmaps.append(replace(decoded, difficulty=meta.difficulty))
         boosted = [(n, feedback.windows) for n in feedback.boosted]  # type: ignore[union-attr]
         return dmaps, boosted
+
+    def _window_targets(self, feats, beatmap, requests, loudness, n_windows):
+        """note_v2 (tokenizer v3): notes per beat wanted in each window, per request
+        (``density.window_targets``); None for older checkpoints."""
+        if self.version < 3:
+            return None
+        edges = [beatmap.beat_to_seconds(WINDOW_BEATS * k) for k in range(n_windows + 1)]
+        secs = np.diff(edges)
+        spread = self.settings.window_spread
+        return [
+            window_targets(feats, secs, r.target_nps, loudness, spread) if r.target_nps else None
+            for r in requests
+        ]
 
     def _plan(self, request: GenerationRequest, bpm: float):
         return intensity_plan(
