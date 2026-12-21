@@ -96,6 +96,15 @@ def test_misaligned_stack_is_repaired() -> None:
     assert "stack_alignment" not in {i.rule for i in issues(out)}
 
 
+def test_misaligned_arrow_and_dot_are_repaired() -> None:
+    # The New Workout Plan Expert+ playtest: the dot sits across the arrow's cut.
+    m = dmap(Note(100.25, 1, 0, R, CutDirection.UP_LEFT), Note(100.25, 2, 1, R, CutDirection.ANY))
+    assert {i.rule for i in errors(m)} == {"stack_alignment"}
+    out, report = postprocess(m, beatmap())
+    assert report.errors == [] and out.notes
+    assert "stack_alignment" not in {i.rule for i in issues(out)}
+
+
 def test_note_behind_wall_is_moved() -> None:
     # Drop It Like It's Hot Expert: a top-row note right after a wall left its cell.
     m = dmap(Note(41.5, 1, 2, R, U), obstacles=[Obstacle(41.125, 0.125, 1, 2, 1, 3)])

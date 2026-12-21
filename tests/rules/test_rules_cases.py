@@ -103,6 +103,31 @@ def test_stack_alignment():
     assert rules_of(slider) == {"stack_alignment"}
 
 
+def test_stack_alignment_with_dots():
+    # The New Workout Plan Expert+ playtest: an up-left arrow and a dot up and to the right.
+    pair = [red(0, 1, 0, D.UP_LEFT), red(0, 2, 1, D.ANY)]
+    assert rules_of(pair) == rules_of(pair[::-1]) == {"stack_alignment"}
+    assert rules_of([red(0, 1, 0, D.DOWN), red(0, 2, 1, D.ANY)]) == {"stack_alignment"}  # 45°
+    assert rules_of([red(0, 1, 0, D.UP_RIGHT), red(0, 2, 1, D.ANY)]) == set()
+    assert rules_of([red(0, 1, 0, D.UP), red(0, 1, 1, D.ANY)]) == set()
+    # Every note on the beat counts, not just the last one placed.
+    dots = [red(0, 0, 0, D.ANY), red(0, 1, 0, D.ANY)]
+    assert rules_of([*dots, red(0, 2, 0, D.RIGHT)]) == set()
+    assert rules_of([*dots, red(0, 1, 1, D.UP)]) == {"stack_alignment"}
+    assert rules_of([red(0, 0, 0, D.UP), red(0, 0, 1, D.ANY), red(0, 1, 1, D.ANY)]) == {
+        "stack_alignment"
+    }
+    # Another hand's note on the beat is not part of the stack.
+    assert rules_of([red(0, 0, 0, D.UP), blue(0, 3, 0, D.ANY), red(0, 0, 1, D.ANY)]) == set()
+
+
+def test_dot_sliders_may_curve():
+    head = red(0, 1, 2, D.DOWN)
+    assert rules_of([head, red(0.0625, 2, 1, D.ANY)]) == set()  # 45°
+    assert rules_of([head, red(0.0625, 2, 2, D.ANY)]) == {"stack_alignment"}  # sideways
+    assert rules_of([red(0, 1, 2, D.ANY), red(0.0625, 2, 2, D.DOWN)]) == {"stack_alignment"}
+
+
 def test_parity_same_time_opposite_directions():
     assert "parity" in rules_of([red(0, 0, 0, D.DOWN), red(0, 0, 2, D.UP)])
 

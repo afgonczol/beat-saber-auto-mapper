@@ -64,6 +64,13 @@ def test_note_mask_shape_and_parity(state):
     assert mask[:, :, D.ANY].all()  # dots are always parity-safe
 
 
+def test_note_mask_keeps_a_dot_on_the_arrows_line(state):
+    state.add(Note(0, 1, 0, Color.RED, D.UP_LEFT))
+    mask = state.note_mask(0, Color.RED)
+    assert mask[0, 1, D.ANY] and mask[0, 1, D.UP_LEFT]  # up and to the left: along the cut
+    assert not mask[2, 1, D.ANY] and not mask[1, 1, D.ANY]
+
+
 def test_note_mask_blocks_occupied_cells_and_crossovers(state):
     state.add(Note(0, 1, 0, Color.BLUE, D.DOWN))
     mask = state.note_mask(0, Color.RED)
